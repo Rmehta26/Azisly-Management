@@ -1,0 +1,160 @@
+"""Normalization of raw student data. When a value is missing or ambiguous we return Unknown/None
+rather than guessing."""
+from __future__ import annotations
+
+import re
+from datetime import date, datetime
+
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
+EMPTY_TOKENS = {"", "na", "n/a", "nil", "none", "null", "-", "--", "nan", "not available", "unknown"}
+
+# Order matters: more specific patterns first. Matching is done on a lower-case, letters-only string.
+_QUAL_PATTERNS: list[tuple[str, list[str]]] = [
+    ("B.Tech", ["btech", "bacheloroftechnology"]),
+    ("MCA", ["mca", "masterofcomputerapplication", "masterscomputerapplication"]),
+    ("BCA", ["bca", "bachelorofcomputerapplication"]),
+    ("MBA", ["mba", "masterofbusinessadministration", "mastersofbusinessadministration",
+             "mastersinbusinessadministration"]),
+    ("BBA", ["bba", "bachelorofbusinessadministration"]),
+]
+
+
+def is_empty(value) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, float) and value != value:  # NaN
+        return True
+    return str(value).strip().lower() in EMPTY_TOKENS
+
+
+def clean_str(value) -> str | None:
+    if is_empty(value):
+        return None
+    s = re.sub(r"\s+", " ", str(value)).strip()
+    return s or None
+
+
+def normalize_qualification(value) -> str:
+    """Map free-text qualification to B.Tech/MBA/BCA/BBA/MCA/Others, or Unknown when missing."""
+    if is_empty(value):
+        return "Unknown"
+    compact = re.sub(r"[^a-z]", "", str(value).lower())
+    if not compact:
+        return "Unknown"
+    for label, patterns in _QUAL_PATTERNS:
+        for p in patterns:
+            if p in compact:
+                # Guard short codes against being part of an unrelated word ("embassy", "mbbs" etc.)
+                if len(p) <= 5 and not _token_match(str(value), p):
+                    continue
+                return label
+    return "Others"
+
+
+def _token_match(raw: str, code: str) -> bool:
+    """True if the short code appears as its own token after removing dots/spaces between letters."""
+    s = raw.lower()
+    s = re.sub(r"(?<=[a-z])[.\s]+(?=[a-z])", "", s)  # B. Tech -> btech, M.B.A -> mba
+    return re.search(rf"(?<![a-z]){code}(?![a-z])", s) is not None or s.startswith(code)
+
+
+_YEAR_RE = re.compile(r"(?<!\d)(19[89]\d|20[0-4]\d)(?!\d)")
+_SHORT_YEAR_RE = re.compile(r"['’](\d{2})(?!\d)")
+_RANGE_RE = re.compile(r"(?<!\d)((?:19|20)\d{2})\s*(?:-|–|—|to|/)\s*((?:19|20)?\d{2})(?!\d)")
+_PASS_KW = r"(?:pass(?:ed)?\s*-?\s*out|passing|graduating|class\s+of)"
+_PASS_AFTER_RE = re.compile(_PASS_KW + r"[^0-9(]{0,15}((?:19|20)\d{2})(?!\d)")  # never reach into "(...)"
+_PASS_BEFORE_RE = re.compile(r"(?<!\d)((?:19|20)\d{2})\s*\(?\s*" + _PASS_KW)
+# Phrases describing the CURRENT year of study or admission - these don't give a graduation year on their own
+_STUDY_RE = re.compile(r"\b(?:1st|2nd|3rd|4th|first|second|third|fourth|final|i{1,3}|iv|v|vi)\s+(?:year|sem)\b|"
+                       r"\bsem(?:ester)?\b|\ba\.?\s?y\.?\b|\b(?:fe|se|te)\b|\badmission\b|\bsession\b|\byear\s+student\b")
+
+
+def extract_passing_year(value, min_year: int = 1990, max_year: int = 2040) -> int | None:
+    """Extract a graduation year. Returns None (Unknown) if missing or ambiguous."""
+    if is_empty(value):
+        return None
+    if isinstance(value, (datetime, date)):
+        return value.year if min_year <= value.year <= max_year else None
+    if isinstance(value, (int, float)):
+        n = int(value)
+        if n == value and min_year <= n <= max_year:
+            return n
+        return None
+    s = str(value).strip()
+    if re.fullmatch(r"\d{4}\.0+", s):
+        s = s.split(".")[0]
+    low = s.lower()
+    # 1. Explicit pass-out / graduating year wins: "Passout 2026 (2025 Assessment)", "2026 Passout (2022 Admission)"
+    explicit = {int(m.group(1)) for rx in (_PASS_AFTER_RE, _PASS_BEFORE_RE) for m in rx.finditer(low)}
+    explicit = {y for y in explicit if min_year <= y <= max_year}
+    if len(explicit) == 1:
+        return explicit.pop()
+    if len(explicit) > 1:
+        return None
+    # 2. Batch range: a span of 2+ years is a programme ("Batch 2023-27" -> 2027). A 1-year span ("2024-25",
+    #    "AY 2025-26") is an academic session, which doesn't reveal the graduation year -> Unknown.
+    ranges = set()
+    for m in _RANGE_RE.finditer(low):
+        start, end = int(m.group(1)), m.group(2)
+        end_year = int(end) if len(end) == 4 else int(m.group(1)[:2] + end)
+        if start <= end_year:
+            ranges.add((start, end_year))
+    if ranges:
+        programmes = {e for st, e in ranges if e - st >= 2 and min_year <= e <= max_year}
+        if len(programmes) == 1 and len(ranges) == 1:
+            return programmes.pop()
+        return None
+    # 3. Current year of study / semester / admission year alone -> Unknown (don't guess)
+    if _STUDY_RE.search(low):
+        return None
+    years = {int(y) for y in _YEAR_RE.findall(s)}
+    years = {y for y in years if min_year <= y <= max_year}
+    if len(years) == 1:
+        return years.pop()
+    if len(years) > 1:
+        return None  # ambiguous
+    m = _SHORT_YEAR_RE.search(s)  # "Batch of '24"
+    if m:
+        y = 2000 + int(m.group(1))
+        return y if min_year <= y <= max_year else None
+    return None
+
+
+def normalize_email(value) -> tuple[str | None, bool]:
+    """Returns (normalized_email, is_valid). Missing -> (None, True)."""
+    s = clean_str(value)
+    if s is None:
+        return None, True
+    s = s.strip().strip("<>").lower().replace(" ", "")
+    if s.startswith("mailto:"):
+        s = s[7:]
+    return s, bool(EMAIL_RE.match(s))
+
+
+def normalize_phone(value, default_country: str = "91") -> tuple[str | None, bool]:
+    """Returns (E.164 phone, is_valid). Indian 10-digit mobiles are normalized to +91XXXXXXXXXX."""
+    if is_empty(value):
+        return None, True
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    raw = str(value).strip()
+    if re.fullmatch(r"\d+\.0+", raw):
+        raw = raw.split(".")[0]
+    # If multiple numbers are given ("98xxx / 97xxx"), take the first
+    raw = re.split(r"[,/;]| or ", raw)[0]
+    has_plus = raw.startswith("+")
+    digits = re.sub(r"\D", "", raw)
+    if not digits:
+        return raw, False
+    if not has_plus:
+        if len(digits) == 11 and digits.startswith("0"):
+            digits = digits[1:]
+        if len(digits) == 12 and digits.startswith(default_country):
+            digits = digits[2:]
+        if len(digits) == 10:
+            valid = digits[0] in "6789"
+            return f"+{default_country}{digits}", valid
+        return digits, False
+    if digits.startswith(default_country) and len(digits) == 12:
+        return f"+{digits}", digits[2] in "6789"
+    return f"+{digits}", 8 <= len(digits) <= 15

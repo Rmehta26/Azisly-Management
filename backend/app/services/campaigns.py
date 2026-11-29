@@ -1,0 +1,305 @@
+"""Email & WhatsApp campaigns: recipient building, suppression, personalization, daily-limit queue."""
+from __future__ import annotations
+
+import math
+import re
+from datetime import date, datetime, timedelta, timezone
+
+import jwt
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..models import (
+    Campaign, CampaignRecipient, CommunicationLog, Course, CourseLead, DailySendCounter, Job, Student,
+    StudentSegment, SuppressionEntry, WhatsAppEvent,
+)
+from . import whatsapp
+from .email_provider import send_email
+from .erasure import is_suppressed_hash
+from .leads import auto_advance, create_leads_for_students
+from .segmentation import student_query
+from .tenant_settings import effective_daily_email_limit, get_tenant_settings
+
+PLACEHOLDER_RE = re.compile(r"\{\{\s*(\w+)\s*\}\}")
+SUPPORTED_PLACEHOLDERS = ["student_name", "course_name", "passing_year", "college_name", "course_link",
+                          "job_title", "company_name", "application_link", "unsubscribe_link"]
+
+
+def campaign_filters(db: Session, c: Campaign) -> dict:
+    if c.segment_id:
+        seg = db.get(StudentSegment, c.segment_id)
+        if seg and seg.tenant_id == c.tenant_id:
+            return seg.filters or {}
+    return c.filters or {}
+
+
+def unsubscribe_token(tenant_id: int, student_id: int, channel: str = "email") -> str:
+    return jwt.encode({"t": tenant_id, "s": student_id, "c": channel, "p": "unsub"},
+                      get_settings().secret_key, algorithm="HS256")
+
+
+def unsubscribe_url(tenant_id: int, student_id: int) -> str:
+    base = get_settings().public_app_url.rstrip("/")
+    return f"{base}/api/public/unsubscribe?token={unsubscribe_token(tenant_id, student_id)}"
+
+
+def render(template: str | None, ctx: dict) -> str:
+    return PLACEHOLDER_RE.sub(lambda m: str(ctx.get(m.group(1), "") or ""), template or "")
+
+
+def context_for(c: Campaign, st: Student, course: Course | None, job: Job | None) -> dict:
+    return {
+        "student_name": st.full_name, "passing_year": st.passing_year or "", "college_name": st.college or "",
+        "course_name": course.name if course else "", "course_link": (course.application_link or "") if course else "",
+        "job_title": job.title if job else "", "company_name": job.company_name if job else "",
+        "application_link": (job.application_link or "") if job else "",
+        "unsubscribe_link": unsubscribe_url(c.tenant_id, st.id),
+    }
+
+
+def _suppressed_values(db: Session, tenant_id: int, channel: str) -> set[str]:
+    return set(db.scalars(select(SuppressionEntry.value).where(
+        SuppressionEntry.tenant_id == tenant_id, SuppressionEntry.channel == channel)).all())
+
+
+def skip_reason(st: Student, channel: str, suppressed: set[str]) -> str | None:
+    if channel == "email":
+        if not st.email:
+            return "no_email"
+        if not st.email_valid:
+            return "invalid_email"
+        if not st.email_opt_in:
+            return "opted_out"
+        if st.email in suppressed or is_suppressed_hash(st.email, suppressed):
+            return "suppressed"
+    else:
+        if not st.mobile:
+            return "no_mobile"
+        if not st.mobile_valid:
+            return "invalid_mobile"
+        if not st.whatsapp_opt_in:
+            return "no_whatsapp_opt_in"
+        if st.mobile in suppressed or is_suppressed_hash(st.mobile, suppressed):
+            return "suppressed"
+    return None
+
+
+def preview(db: Session, c: Campaign, sample: int = 20) -> dict:
+    students = db.scalars(student_query(c.tenant_id, campaign_filters(db, c))).all()
+    suppressed = _suppressed_values(db, c.tenant_id, c.channel)
+    reasons: dict[str, int] = {}
+    eligible = []
+    for st in students:
+        r = skip_reason(st, c.channel, suppressed)
+        if r:
+            reasons[r] = reasons.get(r, 0) + 1
+        else:
+            eligible.append(st)
+    settings = get_tenant_settings(db, c.tenant_id)
+    limit = effective_daily_email_limit(settings) if c.channel == "email" else int(settings["whatsapp_daily_limit"])
+    return {
+        "warnings": placeholder_warnings(db, c, eligible),
+        "matching_students": len(students), "eligible": len(eligible), "excluded": reasons,
+        "daily_limit": limit, "schedule": daily_schedule(len(eligible), limit),
+        "sample": [{"id": s.id, "full_name": s.full_name, "email": s.email, "mobile": s.mobile,
+                    "qualification": s.qualification, "passing_year": s.passing_year} for s in eligible[:sample]],
+    }
+
+
+def placeholder_warnings(db: Session, c: Campaign, eligible: list[Student]) -> list[str]:
+    """Flag placeholders that would render empty, so messages don't go out with blanks."""
+    text = " ".join([c.subject or "", c.body or ""] + list(c.whatsapp_params or []))
+    used = set(PLACEHOLDER_RE.findall(text))
+    out = []
+    course = db.get(Course, c.course_id) if c.course_id else None
+    job = db.get(Job, c.job_id) if c.job_id else None
+    if "course_link" in used and not (course and course.application_link):
+        out.append("{{course_link}} is empty: set the course's Application Link in Course Management.")
+    if "application_link" in used and not (job and job.application_link):
+        out.append("{{application_link}} is empty: set the job's application link.")
+    for ph, attr, label in (("passing_year", "passing_year", "passing batch"), ("college_name", "college", "college")):
+        if ph in used:
+            missing = sum(1 for s in eligible if not getattr(s, attr))
+            if missing:
+                out.append(f"{{{{{ph}}}}} will be blank for {missing} of {len(eligible)} recipients (no {label} on record).")
+    return out
+
+
+def daily_schedule(total: int, limit: int) -> list[dict]:
+    if limit <= 0:
+        return []
+    days = math.ceil(total / limit)
+    return [{"day": i + 1, "count": min(limit, total - i * limit)} for i in range(days)]
+
+
+def build_recipients(db: Session, c: Campaign, student_ids: list[int] | None = None) -> dict:
+    """Create campaign_recipients (unique per campaign) and mark ineligible ones as skipped."""
+    q = student_query(c.tenant_id, campaign_filters(db, c))
+    if student_ids is not None:
+        q = q.where(Student.id.in_(student_ids))
+    students = db.scalars(q).all()
+    if c.campaign_type == "course" and c.course_id:
+        create_leads_for_students(db, c.tenant_id, c.course_id, [s.id for s in students], source=f"campaign:{c.id}")
+    leads = {}
+    if c.course_id:
+        leads = dict(db.execute(select(CourseLead.student_id, CourseLead.id).where(
+            CourseLead.tenant_id == c.tenant_id, CourseLead.course_id == c.course_id)).all())
+    existing = set(db.scalars(select(CampaignRecipient.student_id).where(CampaignRecipient.campaign_id == c.id)).all())
+    suppressed = _suppressed_values(db, c.tenant_id, c.channel)
+    added = skipped = 0
+    for st in students:
+        if st.id in existing:
+            continue
+        reason = skip_reason(st, c.channel, suppressed)
+        db.add(CampaignRecipient(tenant_id=c.tenant_id, campaign_id=c.id, student_id=st.id,
+                                 lead_id=leads.get(st.id), status="skipped" if reason else "queued",
+                                 skip_reason=reason))
+        added += 0 if reason else 1
+        skipped += 1 if reason else 0
+    db.flush()
+    return {"queued": added, "skipped": skipped, "already_present": len(existing)}
+
+
+def launch(db: Session, c: Campaign, student_ids: list[int] | None = None) -> dict:
+    if c.status not in ("draft", "paused", "scheduled"):
+        raise ValueError(f"Campaign in status '{c.status}' cannot be launched")
+    if c.channel == "email" and not (c.subject and c.body):
+        raise ValueError("Email campaigns need a subject and body")
+    if c.channel == "whatsapp" and not c.whatsapp_template:
+        raise ValueError("WhatsApp campaigns need an approved template name")
+    res = build_recipients(db, c, student_ids)
+    now = datetime.now(timezone.utc)
+    sched = c.scheduled_at.replace(tzinfo=timezone.utc) if c.scheduled_at and c.scheduled_at.tzinfo is None else c.scheduled_at
+    c.status = "scheduled" if sched and sched > now else "running"
+    c.started_at = c.started_at or now
+    db.commit()
+    return res
+
+
+def reserve_slot(db: Session, tenant_id: int, channel: str, day: date, limit: int) -> bool:
+    """Atomically reserve one send from today's quota. Returns False when the daily limit is reached."""
+    if limit <= 0:
+        return False
+    try:
+        with db.begin_nested():
+            db.add(DailySendCounter(tenant_id=tenant_id, channel=channel, day=day, count=0))
+            db.flush()
+    except IntegrityError:
+        pass  # row already exists
+    res = db.execute(update(DailySendCounter)
+                     .where(DailySendCounter.tenant_id == tenant_id, DailySendCounter.channel == channel,
+                            DailySendCounter.day == day, DailySendCounter.count < limit)
+                     .values(count=DailySendCounter.count + 1).execution_options(synchronize_session=False))
+    return res.rowcount == 1
+
+
+def release_slot(db: Session, tenant_id: int, channel: str, day: date) -> None:
+    db.execute(update(DailySendCounter)
+               .where(DailySendCounter.tenant_id == tenant_id, DailySendCounter.channel == channel,
+                      DailySendCounter.day == day, DailySendCounter.count > 0)
+               .values(count=DailySendCounter.count - 1).execution_options(synchronize_session=False))
+
+
+def sent_today(db: Session, tenant_id: int, channel: str, day: date) -> int:
+    return db.scalar(select(DailySendCounter.count).where(
+        DailySendCounter.tenant_id == tenant_id, DailySendCounter.channel == channel,
+        DailySendCounter.day == day)) or 0
+
+
+def process_queue(db: Session, tenant_id: int, today: date | None = None, max_batch: int = 500) -> dict:
+    """Send queued recipients for running campaigns up to the remaining daily quota.
+    Called periodically by Celery beat (and on demand). `today` is injectable for testing."""
+    now = datetime.now(timezone.utc)
+    today = today or now.date()
+    settings = get_tenant_settings(db, tenant_id)
+    limits = {"email": effective_daily_email_limit(settings), "whatsapp": int(settings["whatsapp_daily_limit"])}
+    for c in db.scalars(select(Campaign).where(Campaign.tenant_id == tenant_id, Campaign.status == "scheduled")).all():
+        sched = c.scheduled_at.replace(tzinfo=timezone.utc) if c.scheduled_at and c.scheduled_at.tzinfo is None else c.scheduled_at
+        if sched and sched <= now:
+            c.status = "running"
+    db.commit()
+    summary = {"sent": 0, "simulated": 0, "failed": 0, "limit_reached": False}
+    campaigns = db.scalars(select(Campaign).where(Campaign.tenant_id == tenant_id, Campaign.status == "running")
+                           .order_by(Campaign.id)).all()
+    for c in campaigns:
+        course = db.get(Course, c.course_id) if c.course_id else None
+        job = db.get(Job, c.job_id) if c.job_id else None
+        while True:
+            ids = db.scalars(select(CampaignRecipient.id).where(CampaignRecipient.campaign_id == c.id,
+                                                                CampaignRecipient.status == "queued")
+                             .order_by(CampaignRecipient.id).limit(max_batch)).all()
+            if not ids:
+                break
+            stop = False
+            for rid in ids:
+                if not reserve_slot(db, tenant_id, c.channel, today, limits[c.channel]):
+                    db.commit()
+                    summary["limit_reached"] = True
+                    stop = True
+                    break
+                claimed = db.execute(update(CampaignRecipient)
+                                     .where(CampaignRecipient.id == rid, CampaignRecipient.status == "queued")
+                                     .values(status="sending").execution_options(synchronize_session=False)).rowcount
+                if not claimed:
+                    release_slot(db, tenant_id, c.channel, today)
+                    db.commit()
+                    continue
+                db.commit()
+                outcome = _send_one(db, c, db.get(CampaignRecipient, rid), course, job, today)
+                summary[outcome] += 1
+            if stop:
+                break
+        remaining = db.scalar(select(func.count()).select_from(CampaignRecipient).where(
+            CampaignRecipient.campaign_id == c.id, CampaignRecipient.status.in_(["queued", "sending"])))
+        if not remaining:
+            c.status = "completed"
+            c.completed_at = now
+            db.commit()
+        if summary["limit_reached"] and c.channel == "email":
+            continue  # other WhatsApp campaigns may still have quota
+    return summary
+
+
+def _send_one(db: Session, c: Campaign, r: CampaignRecipient, course, job, today: date) -> str:
+    st = db.get(Student, r.student_id)
+    ctx = context_for(c, st, course, job)
+    r.attempts += 1
+    r.send_date = today
+    if c.channel == "email":
+        subject, body = render(c.subject, ctx), render(c.body, ctx)
+        if "unsubscribe" not in body.lower():
+            body += f"\n\n---\nTo stop receiving these emails, unsubscribe: {ctx['unsubscribe_link']}"
+        res = send_email(st.email, subject, body,
+                         headers={"List-Unsubscribe": f"<{ctx['unsubscribe_link']}>",
+                                  "X-Azizly-Campaign-Id": str(c.id), "X-Azizly-Recipient-Id": str(r.id)})
+        status, msg_id, error = res.status, res.message_id, res.error
+        log_content = f"{subject}\n\n{body}"
+    else:
+        params = [render(p, ctx) for p in (c.whatsapp_params or [])]
+        res = whatsapp.send_template(st.mobile, c.whatsapp_template, c.whatsapp_language, params)
+        status, msg_id, error = res.status, res.message_id, res.error
+        log_content = f"Template {c.whatsapp_template} params={params}"
+        db.add(WhatsAppEvent(tenant_id=c.tenant_id, student_id=st.id, campaign_id=c.id, direction="outbound",
+                             event_type=status, wa_message_id=msg_id, phone=st.mobile,
+                             simulated=status == "simulated", payload={"params": params, "error": error}))
+    r.status = status
+    r.provider_message_id = msg_id
+    r.error = error
+    if status in ("sent", "simulated"):
+        r.sent_at = datetime.now(timezone.utc)
+        db.add(CommunicationLog(tenant_id=c.tenant_id, student_id=st.id, lead_id=r.lead_id, channel=c.channel,
+                                direction="outbound", subject=f"Campaign: {c.name}", content=log_content[:5000],
+                                outcome=status, simulated=status == "simulated"))
+        if r.lead_id and c.channel == "email":
+            lead = db.get(CourseLead, r.lead_id)
+            auto_advance(db, lead, "email_sent", source="campaign")
+    db.commit()
+    return status if status in ("sent", "simulated") else "failed"
+
+
+def campaign_stats(db: Session, campaign_id: int) -> dict:
+    rows = db.execute(select(CampaignRecipient.status, func.count()).where(
+        CampaignRecipient.campaign_id == campaign_id).group_by(CampaignRecipient.status)).all()
+    return {s: n for s, n in rows}

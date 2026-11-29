@@ -1,0 +1,520 @@
+"""Student data import: parse -> map columns -> normalize -> validate -> detect duplicates -> stage
+-> preview/correct -> commit in batches."""
+from __future__ import annotations
+
+import difflib
+import re
+import shutil
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pandas as pd
+from sqlalchemy import or_, select, update
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..models import ConsentRecord, ImportError, ImportJob, ImportRow, Student
+from .normalize import (
+    clean_str, extract_passing_year, normalize_email, normalize_phone, normalize_qualification,
+)
+
+settings = get_settings()
+
+STANDARD_FIELDS = [
+    "full_name", "email", "mobile", "qualification", "college", "passing_year", "location",
+    "skills", "data_source", "email_opt_in", "whatsapp_opt_in",
+]
+
+SYNONYMS: dict[str, list[str]] = {
+    "full_name": ["name", "full name", "student name", "candidate name", "student", "candidate",
+                  "applicant name", "fullname", "name of student", "name of candidate"],
+    "first_name": ["first name", "firstname", "given name", "fname"],
+    "last_name": ["last name", "lastname", "surname", "family name", "lname"],
+    "email": ["email", "e-mail", "email id", "email address", "mail", "mail id", "emailid",
+              "e mail", "personal email", "student email"],
+    "mobile": ["mobile", "phone", "mobile number", "phone number", "contact", "contact number",
+               "contact no", "mobile no", "phone no", "whatsapp", "whatsapp number", "cell", "telephone"],
+    "qualification": ["qualification", "degree", "course", "education", "highest qualification",
+                      "academic qualification", "program", "programme", "stream", "branch degree"],
+    "college": ["college", "university", "college name", "institute", "institution", "college/university",
+                "university name", "school", "campus"],
+    "passing_year": ["passing year", "year of passing", "batch", "graduation year", "passout year",
+                     "pass out year", "passing batch", "yop", "graduation batch", "year", "passout"],
+    "location": ["location", "city", "state", "address", "current location", "place", "district", "region"],
+    "skills": ["skills", "skill set", "key skills", "technical skills", "skillset"],
+    "data_source": ["source", "data source", "lead source"],
+    "email_opt_in": ["email consent", "email opt in", "email optin", "email subscribed"],
+    "whatsapp_opt_in": ["whatsapp consent", "whatsapp opt in", "whatsapp optin"],
+}
+_ALL_TARGETS = list(SYNONYMS.keys())
+
+
+def _norm_header(h: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9/]+", " ", str(h).lower())).strip()
+
+
+def suggest_mapping(columns: list[str]) -> dict[str, str | None]:
+    """Map source column -> standard field (or None to ignore). Exact synonym match first, then fuzzy."""
+    mapping: dict[str, str | None] = {}
+    used: set[str] = set()
+    lookup = {_norm_header(s): field for field, syns in SYNONYMS.items() for s in syns + [field]}
+    for col in columns:
+        h = _norm_header(col)
+        field = lookup.get(h)
+        if field and field not in used:
+            mapping[col] = field
+            used.add(field)
+    for col in columns:
+        if col in mapping:
+            continue
+        h = _norm_header(col)
+        best, score = None, 0.0
+        for cand, field in lookup.items():
+            if field in used:
+                continue
+            s = difflib.SequenceMatcher(None, h, cand).ratio()
+            if cand in h.split() or (len(cand) > 4 and cand in h):
+                s = max(s, 0.85)
+            if s > score:
+                best, score = field, s
+        if best and score >= 0.78:
+            mapping[col] = best
+            used.add(best)
+        else:
+            mapping[col] = None
+    return mapping
+
+
+# --------------------------------------------------------------------------- parsing
+def store_upload(tenant_id: int, filename: str, fileobj) -> Path:
+    ext = Path(filename).suffix.lower()
+    dest_dir = Path(settings.storage_dir) / "imports" / str(tenant_id)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / f"{uuid.uuid4().hex}{ext}"
+    with dest.open("wb") as f:
+        shutil.copyfileobj(fileobj, f)
+    return dest
+
+
+def list_sheets(path: Path) -> list[str]:
+    if path.suffix.lower() not in (".xlsx", ".xlsm"):
+        return []
+    from openpyxl import load_workbook
+    wb = load_workbook(path, read_only=True)
+    try:
+        return list(wb.sheetnames)
+    finally:
+        wb.close()
+
+
+def resolve_sheet(sheets: list[str], wanted: str | None) -> str | None:
+    """Exact (case/space-insensitive) match first, then a unique prefix match ("final" -> "Final Sheet")."""
+    if not wanted:
+        return None
+    w = wanted.strip().lower()
+    exact = [s for s in sheets if s.strip().lower() == w]
+    if exact:
+        return exact[0]
+    prefix = [s for s in sheets if s.strip().lower().startswith(w)]
+    if len(prefix) == 1:
+        return prefix[0]
+    raise ValueError(f"Sheet '{wanted}' not found (or ambiguous). Available sheets: {', '.join(sheets)}")
+
+
+def read_file(path: Path, sheet_name: str | None = None) -> pd.DataFrame:
+    ext = path.suffix.lower()
+    if ext in (".xlsx", ".xlsm") and sheet_name:
+        return pd.read_excel(path, sheet_name=resolve_sheet(list_sheets(path), sheet_name), dtype=object)
+    if ext in (".xlsx", ".xlsm"):
+        frames = pd.read_excel(path, sheet_name=None, dtype=object)
+        frames = [f for f in frames.values() if not f.dropna(how="all").empty]
+        if not frames:
+            return pd.DataFrame()
+        # Sheets with identical headers are concatenated; otherwise the first non-empty sheet is used.
+        first_cols = list(frames[0].columns)
+        same = [f for f in frames if list(f.columns) == first_cols]
+        return pd.concat(same, ignore_index=True)
+    if ext == ".csv":
+        for enc in ("utf-8-sig", "cp1252", "latin-1"):
+            try:
+                return pd.read_csv(path, dtype=object, encoding=enc, keep_default_na=False)
+            except UnicodeDecodeError:
+                continue
+        raise ValueError("Could not decode CSV file")
+    if ext == ".pdf":
+        return read_pdf(path)
+    raise ValueError(f"Unsupported file type: {ext}. Use .xlsx, .csv or .pdf")
+
+
+def read_pdf(path: Path) -> pd.DataFrame:
+    import pdfplumber
+
+    rows: list[list] = []
+    header: list[str] | None = None
+    with pdfplumber.open(path) as pdf:
+        has_text = False
+        for page in pdf.pages:
+            if (page.extract_text() or "").strip():
+                has_text = True
+            for table in page.extract_tables():
+                for r in table:
+                    cells = [clean_str(c) or "" for c in r]
+                    if not any(cells):
+                        continue
+                    if header is None:
+                        header = cells
+                    elif cells == header:
+                        continue  # repeated header on a new page
+                    else:
+                        rows.append(cells)
+    if header and rows:
+        width = len(header)
+        rows = [(r + [""] * width)[:width] for r in rows]
+        return pd.DataFrame(rows, columns=[h or f"column_{i+1}" for i, h in enumerate(header)])
+    if not has_text:
+        return read_pdf_ocr(path)
+    raise ValueError("No tables found in PDF. Provide a PDF with a tabular student list.")
+
+
+def read_pdf_ocr(path: Path) -> pd.DataFrame:
+    """OCR for scanned PDFs: render pages with PyMuPDF, OCR with Tesseract, parse whitespace tables."""
+    try:
+        import fitz  # PyMuPDF
+        import pytesseract
+        from PIL import Image
+        pytesseract.get_tesseract_version()
+    except Exception as exc:  # pragma: no cover - depends on system binary
+        raise ValueError("This PDF appears to be scanned and OCR is unavailable "
+                         "(install the Tesseract binary on the server).") from exc
+    lines: list[str] = []
+    doc = fitz.open(path)
+    for page in doc:
+        pix = page.get_pixmap(dpi=300)
+        img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+        lines += [l for l in pytesseract.image_to_string(img).splitlines() if l.strip()]
+    if len(lines) < 2:
+        raise ValueError("OCR could not find any rows in the scanned PDF")
+    split = [re.split(r"\s{2,}|\t|\|", l.strip()) for l in lines]
+    header = split[0]
+    data = [(r + [""] * len(header))[: len(header)] for r in split[1:]]
+    return pd.DataFrame(data, columns=header)
+
+
+# --------------------------------------------------------------------------- normalization
+def _parse_bool(v) -> bool | None:
+    s = (clean_str(v) or "").lower()
+    if s in ("yes", "y", "true", "1", "opt in", "opted in", "subscribed"):
+        return True
+    if s in ("no", "n", "false", "0", "opt out", "opted out", "unsubscribed"):
+        return False
+    return None
+
+
+def normalize_row(raw: dict, mapping: dict[str, str | None], data_source: str | None) -> tuple[dict, list[str]]:
+    vals: dict = {}
+    for col, field in mapping.items():
+        if field and col in raw:
+            vals[field] = raw[col]
+    issues: list[str] = []
+    name = clean_str(vals.get("full_name"))
+    if not name:
+        fn, ln = clean_str(vals.get("first_name")), clean_str(vals.get("last_name"))
+        name = " ".join(p for p in (fn, ln) if p) or None
+    if not name:
+        issues.append("missing_name")
+    email, email_ok = normalize_email(vals.get("email"))
+    mobile, mobile_ok = normalize_phone(vals.get("mobile"))
+    if email and not email_ok:
+        issues.append("invalid_email")
+    if mobile and not mobile_ok:
+        issues.append("invalid_mobile")
+    if not email and not mobile:
+        issues.append("no_contact")
+    qual_raw = clean_str(vals.get("qualification"))
+    qual = normalize_qualification(qual_raw)
+    if qual == "Unknown":
+        issues.append("missing_qualification")
+    year_raw = vals.get("passing_year")
+    year = extract_passing_year(year_raw)
+    if year is None:
+        issues.append("missing_batch" if clean_str(year_raw) is None else "ambiguous_batch")
+    data = {
+        "full_name": name, "email": email, "email_valid": email_ok, "mobile": mobile,
+        "mobile_valid": mobile_ok, "qualification": qual, "qualification_raw": qual_raw,
+        "college": clean_str(vals.get("college")), "passing_year": year,
+        "passing_year_raw": clean_str(year_raw), "location": clean_str(vals.get("location")),
+        "skills": clean_str(vals.get("skills")),
+        "data_source": clean_str(vals.get("data_source")) or data_source,
+        "email_opt_in": _parse_bool(vals.get("email_opt_in")),
+        "whatsapp_opt_in": _parse_bool(vals.get("whatsapp_opt_in")),
+    }
+    return data, issues
+
+
+def _jsonable(v):
+    if v is None or (isinstance(v, float) and v != v):
+        return None
+    if isinstance(v, (datetime,)):
+        return v.isoformat()
+    if hasattr(v, "isoformat"):
+        return v.isoformat()
+    if isinstance(v, (int, float, bool, str)):
+        return v
+    return str(v)
+
+
+# --------------------------------------------------------------------------- staging / preview
+def stage_import(db: Session, job: ImportJob, mapping: dict[str, str | None] | None = None,
+                 chunk: int = 2000) -> ImportJob:
+    """Parse the stored file, normalize and stage every row, then detect duplicates."""
+    df = read_file(Path(job.stored_path), job.sheet_name)
+    df = df.dropna(how="all")
+    df.columns = [str(c).strip() for c in df.columns]
+    df = df.loc[:, [c for c in df.columns if not (c.startswith("Unnamed:") and df[c].isna().all())]]
+    job.source_columns = list(df.columns)
+    job.column_mapping = mapping or suggest_mapping(list(df.columns))
+    db.query(ImportRow).filter(ImportRow.import_job_id == job.id).delete()
+    db.query(ImportError).filter(ImportError.import_job_id == job.id).delete()
+
+    records = df.to_dict(orient="records")
+    batch: list[ImportRow] = []
+    for i, rec in enumerate(records, start=2):  # row 1 is the header in a spreadsheet
+        raw = {k: _jsonable(v) for k, v in rec.items()}
+        data, issues = normalize_row(raw, job.column_mapping, job.data_source)
+        batch.append(ImportRow(import_job_id=job.id, row_number=i, raw=raw, data=data, issues=issues,
+                               action="skip" if "missing_name" in issues else "create"))
+        if len(batch) >= chunk:
+            db.add_all(batch)
+            db.flush()
+            batch = []
+    db.add_all(batch)
+    db.flush()
+    detect_duplicates(db, job)
+    job.stats = compute_stats(db, job)
+    job.status = "previewed"
+    job.log = (job.log or []) + [f"{_now()} staged {len(records)} rows"]
+    db.commit()
+    return job
+
+
+def detect_duplicates(db: Session, job: ImportJob) -> None:
+    rows = db.scalars(select(ImportRow).where(ImportRow.import_job_id == job.id)
+                      .order_by(ImportRow.row_number)).all()
+    emails = {r.data.get("email") for r in rows if r.data.get("email")}
+    mobiles = {r.data.get("mobile") for r in rows if r.data.get("mobile")}
+    existing_email: dict[str, int] = {}
+    existing_mobile: dict[str, int] = {}
+    for chunk_vals, col, target in ((list(emails), Student.email, existing_email),
+                                    (list(mobiles), Student.mobile, existing_mobile)):
+        for i in range(0, len(chunk_vals), 900):
+            part = chunk_vals[i:i + 900]
+            for sid, val in db.execute(select(Student.id, col).where(
+                    Student.tenant_id == job.tenant_id, col.in_(part))):
+                target.setdefault(val, sid)
+    seen_email: dict[str, int] = {}
+    seen_mobile: dict[str, int] = {}
+    seen_bad_email: set[str] = set()
+    for r in rows:
+        e, m = r.data.get("email"), r.data.get("mobile")
+        # Only VALID contact details identify a person. Junk placeholders (e.g. one dummy number repeated on
+        # thousands of rows) must not make different students look like duplicates.
+        if e and not r.data.get("email_valid", True):
+            if e in seen_bad_email or e in existing_email:
+                # emails are unique per tenant: keep the row, drop the repeated invalid email (raw value is kept)
+                r.data = {**r.data, "email": None, "email_valid": True}
+                r.issues = sorted(set(r.issues or []) | {"invalid_email"})
+            seen_bad_email.add(e)
+            e = None
+        if m and not r.data.get("mobile_valid", True):
+            m = None
+        if r.duplicate_type and r.action == "skip" and r.data.get("full_name"):
+            r.action = "create"  # re-evaluated below; un-skips rows that are no longer duplicates
+        r.duplicate_type, r.duplicate_student_id = None, None
+        if (e and e in existing_email) or (m and m in existing_mobile):
+            r.duplicate_type = "existing"
+            r.duplicate_student_id = existing_email.get(e) if e in existing_email else existing_mobile.get(m)
+            if r.action == "create":
+                r.action = "skip"  # default: don't overwrite; admin may switch to "update"
+        elif (e and e in seen_email) or (m and m in seen_mobile):
+            r.duplicate_type = "in_file"
+            r.action = "skip"
+        if e and e not in seen_email:
+            seen_email[e] = r.row_number
+        if m and m not in seen_mobile:
+            seen_mobile[m] = r.row_number
+
+
+def compute_stats(db: Session, job: ImportJob) -> dict:
+    rows = db.scalars(select(ImportRow).where(ImportRow.import_job_id == job.id)).all()
+    s = {"total_records": len(rows), "new_records": 0, "duplicates": 0, "duplicates_in_file": 0,
+         "duplicates_existing": 0, "invalid_emails": 0, "invalid_numbers": 0,
+         "missing_qualifications": 0, "missing_batches": 0, "requires_review": 0,
+         "to_create": 0, "to_update": 0, "to_skip": 0, "qualification_breakdown": {},
+         "batch_breakdown": {}}
+    for r in rows:
+        iss = set(r.issues or [])
+        if r.duplicate_type:
+            s["duplicates"] += 1
+            s["duplicates_in_file" if r.duplicate_type == "in_file" else "duplicates_existing"] += 1
+        else:
+            s["new_records"] += 1
+        s["invalid_emails"] += "invalid_email" in iss
+        s["invalid_numbers"] += "invalid_mobile" in iss
+        s["missing_qualifications"] += "missing_qualification" in iss
+        s["missing_batches"] += bool(iss & {"missing_batch", "ambiguous_batch"})
+        s["requires_review"] += bool(iss & {"invalid_email", "invalid_mobile", "missing_name",
+                                           "no_contact", "ambiguous_batch"})
+        s[f"to_{r.action}"] += 1
+        q = r.data.get("qualification") or "Unknown"
+        s["qualification_breakdown"][q] = s["qualification_breakdown"].get(q, 0) + 1
+        y = str(r.data.get("passing_year") or "Unknown")
+        s["batch_breakdown"][y] = s["batch_breakdown"].get(y, 0) + 1
+    s.update({k: v for k, v in (job.stats or {}).items() if k.startswith("committed_")})
+    return s
+
+
+def correct_row(db: Session, row: ImportRow, updates: dict, action: str | None) -> ImportRow:
+    """Manual correction: re-run normalization on edited values."""
+    data = dict(row.data)
+    if "full_name" in updates:
+        data["full_name"] = clean_str(updates["full_name"])
+    if "email" in updates:
+        data["email"], data["email_valid"] = normalize_email(updates["email"])
+    if "mobile" in updates:
+        data["mobile"], data["mobile_valid"] = normalize_phone(updates["mobile"])
+    if "qualification" in updates:
+        data["qualification_raw"] = clean_str(updates["qualification"])
+        data["qualification"] = normalize_qualification(updates["qualification"])
+    if "passing_year" in updates:
+        data["passing_year_raw"] = clean_str(updates["passing_year"])
+        data["passing_year"] = extract_passing_year(updates["passing_year"])
+    for f in ("college", "location", "skills", "data_source"):
+        if f in updates:
+            data[f] = clean_str(updates[f])
+    issues = []
+    if not data.get("full_name"):
+        issues.append("missing_name")
+    if data.get("email") and not data.get("email_valid"):
+        issues.append("invalid_email")
+    if data.get("mobile") and not data.get("mobile_valid"):
+        issues.append("invalid_mobile")
+    if not data.get("email") and not data.get("mobile"):
+        issues.append("no_contact")
+    if data.get("qualification") == "Unknown":
+        issues.append("missing_qualification")
+    if data.get("passing_year") is None:
+        issues.append("missing_batch" if not data.get("passing_year_raw") else "ambiguous_batch")
+    row.data, row.issues = data, issues
+    if action:
+        if action not in ("create", "update", "skip"):
+            raise ValueError("action must be create, update or skip")
+        if action == "update" and not row.duplicate_student_id:
+            raise ValueError("update is only possible for rows that match an existing student")
+        row.action = action
+    return row
+
+
+# --------------------------------------------------------------------------- commit
+_STUDENT_FIELDS = ["full_name", "email", "email_valid", "mobile", "mobile_valid", "qualification",
+                   "qualification_raw", "college", "passing_year", "passing_year_raw", "location",
+                   "skills", "data_source"]
+
+
+def commit_import(db: Session, job: ImportJob, user_id: int | None, chunk: int = 1000) -> dict:
+    job.status = "committing"
+    db.commit()
+    created = updated = skipped = failed = 0
+    last_id = 0
+    while True:
+        rows = db.scalars(select(ImportRow).where(ImportRow.import_job_id == job.id,
+                                                  ImportRow.id > last_id)
+                          .order_by(ImportRow.id).limit(chunk)).all()
+        if not rows:
+            break
+        last_id = rows[-1].id
+        for r in rows:
+            if r.result:  # already processed (resumable)
+                continue
+            d = r.data
+            if r.action == "skip" or not d.get("full_name"):
+                r.result = "skipped"
+                skipped += 1
+            elif r.action == "update" and r.duplicate_student_id:
+                try:
+                    with db.begin_nested():
+                        st = db.get(Student, r.duplicate_student_id)
+                        if not st or st.tenant_id != job.tenant_id:
+                            raise ValueError("matched student not found")
+                        for f in _STUDENT_FIELDS:  # fill only empty/unknown fields; never overwrite data
+                            cur = getattr(st, f)
+                            if d.get(f) is not None and (cur is None or cur == "Unknown"):
+                                setattr(st, f, d[f])
+                    r.result = "updated"
+                    updated += 1
+                except Exception as exc:
+                    r.result = "failed"
+                    failed += 1
+                    db.add(ImportError(import_job_id=job.id, row_number=r.row_number, error=str(exc)[:500]))
+        to_create = [r for r in rows if not r.result]
+        # Fast path: insert the whole chunk at once. If any row violates a constraint (e.g. an email
+        # inserted concurrently), fall back to row-by-row so only the bad rows fail.
+        try:
+            with db.begin_nested():
+                pairs = [(r, _new_student(job, r)) for r in to_create]
+                db.add_all([st for _, st in pairs])
+                db.flush()
+                for r, st in pairs:
+                    _add_consents(db, job, r, st, user_id)
+                    r.result = "created"
+                db.flush()
+            created += len(to_create)
+        except Exception:
+            for r in to_create:
+                r.result = None
+                try:
+                    with db.begin_nested():
+                        st = _new_student(job, r)
+                        db.add(st)
+                        db.flush()
+                        _add_consents(db, job, r, st, user_id)
+                    r.result = "created"
+                    created += 1
+                except Exception as exc:
+                    r.result = "failed"
+                    failed += 1
+                    db.add(ImportError(import_job_id=job.id, row_number=r.row_number, error=str(exc)[:500]))
+        db.commit()
+    job.status = "committed"
+    job.committed_at = datetime.now(timezone.utc)
+    job.stats = {**(job.stats or {}), "committed_created": created, "committed_updated": updated,
+                 "committed_skipped": skipped, "committed_failed": failed}
+    job.log = (job.log or []) + [f"{_now()} committed: {created} created, {updated} updated, "
+                                 f"{skipped} skipped, {failed} failed"]
+    db.commit()
+    return job.stats
+
+
+def _new_student(job: ImportJob, r: ImportRow) -> Student:
+    d = r.data
+    st = Student(tenant_id=job.tenant_id, import_job_id=job.id, **{f: d.get(f) for f in _STUDENT_FIELDS})
+    st.qualification = st.qualification or "Unknown"
+    st.email_valid = bool(d.get("email_valid", True))
+    st.mobile_valid = bool(d.get("mobile_valid", True))
+    st.email_opt_in = True if d.get("email_opt_in") is None else d["email_opt_in"]
+    st.whatsapp_opt_in = False if d.get("whatsapp_opt_in") is None else d["whatsapp_opt_in"]
+    st.needs_review = bool(set(r.issues or []) & {"invalid_email", "invalid_mobile", "no_contact", "ambiguous_batch"})
+    return st
+
+
+def _add_consents(db: Session, job: ImportJob, r: ImportRow, st: Student, user_id: int | None) -> None:
+    for ch in ("email", "whatsapp"):
+        v = r.data.get(f"{ch}_opt_in")
+        if v is not None:
+            db.add(ConsentRecord(tenant_id=job.tenant_id, student_id=st.id, channel=ch,
+                                 status="opt_in" if v else "opt_out", source="import", recorded_by=user_id,
+                                 notes=f"import job {job.id} row {r.row_number}"))
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")

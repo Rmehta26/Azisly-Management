@@ -1,0 +1,15 @@
+.env
+backend/.env
+backend/.venv/
+backend/storage/
+backend/storage_demo/
+backend/*.db
+backend/*.db-*
+__pycache__/
+*.pyc
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+deploy/azure/*.local.txt
+backend/*.backup-*.db
+.claude/settings.local.json

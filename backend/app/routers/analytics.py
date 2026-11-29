@@ -1,0 +1,42 @@
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..models import User
+from ..security import get_current_user, require_manager
+from ..services import analytics as svc
+
+router = APIRouter(prefix="/api/analytics", tags=["analytics"])
+
+
+@router.get("/dashboard")
+def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Admin/Manager: whole tenant. Sales employee: only their own leads."""
+    emp = user.employee_id if user.role == "employee" else None
+    if user.role == "employee" and not emp:
+        emp = -1
+    return {"scope": "employee" if emp else "tenant", "overview": svc.overview(db, user.tenant_id, emp),
+            "courses": svc.course_breakdown(db, user.tenant_id, emp)}
+
+
+@router.get("/employees")
+def employees(user: User = Depends(require_manager), db: Session = Depends(get_db)):
+    return {"performance": svc.employee_performance(db, user.tenant_id),
+            "course_matrix": svc.employee_course_matrix(db, user.tenant_id)}
+
+
+@router.get("/me")
+def my_performance(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not user.employee_id:
+        return {"performance": []}
+    return {"performance": svc.employee_performance(db, user.tenant_id, user.employee_id)}
+
+
+@router.get("/assignments")
+def assignments(user: User = Depends(require_manager), db: Session = Depends(get_db)):
+    return svc.assignment_analytics(db, user.tenant_id)
+
+
+@router.get("/campaigns")
+def campaigns(user: User = Depends(require_manager), db: Session = Depends(get_db)):
+    return svc.campaign_analytics(db, user.tenant_id)

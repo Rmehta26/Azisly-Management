@@ -1,0 +1,58 @@
+# Full stack: PostgreSQL + Redis + API (serves the frontend) + Celery worker + Celery beat.
+# Usage:  copy backend/.env.example to .env (repo root), set secrets, then:  docker compose up --build
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: azizly
+      POSTGRES_USER: azizly
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U azizly"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://azizly:${POSTGRES_PASSWORD}@db:5432/azizly
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_DIR: /app/backend/storage
+    ports: ["8000:8000"]
+    volumes: [storage:/app/backend/storage]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  worker:
+    build: .
+    command: celery -A app.worker.celery_app worker --loglevel=info --concurrency=2
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://azizly:${POSTGRES_PASSWORD}@db:5432/azizly
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_DIR: /app/backend/storage
+    volumes: [storage:/app/backend/storage]
+    depends_on: [api]
+
+  beat:
+    build: .
+    command: celery -A app.worker.celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://azizly:${POSTGRES_PASSWORD}@db:5432/azizly
+      REDIS_URL: redis://redis:6379/0
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  storage:

@@ -1,0 +1,75 @@
+"""Idempotent initial configuration for the first tenant (Azizly). Run: python -m app.seed"""
+import secrets
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .config import get_settings
+from .db import Base, SessionLocal, engine
+from .models import Course, Employee, FollowUpRule, Integration, Role, Tenant, User
+from .security import hash_password
+
+# Course details (description, duration, price, eligibility, link) are intentionally left empty:
+# they must be entered by Admin - nothing is invented.
+INITIAL_COURSES = [("BDM", "BDM"), ("AICA", "AI Corporate Analyst"), ("CATF", "CATF")]
+
+# Initial sales team - configuration data, subject to Admin verification (email_verified=False).
+INITIAL_EMPLOYEES = [
+    ("Rashmi", "rashmi@azizly.in"),
+    ("Yatin", "yatin@azizly.ai"),
+    ("Ashna", "ashna@azizly.ai"),
+    ("Shrijan", "shrijan@azizly.ai"),
+]
+
+
+def init_db() -> None:
+    """Create/upgrade the schema through Alembic migrations (never create_all, so changes are versioned)."""
+    from .migrate import run_migrations
+    run_migrations()
+
+
+def seed(db: Session) -> Tenant:
+    s = get_settings()
+    tenant = db.scalar(select(Tenant).where(Tenant.slug == s.seed_tenant_slug))
+    if not tenant:
+        tenant = Tenant(name=s.seed_tenant_name, slug=s.seed_tenant_slug, settings={})
+        db.add(tenant)
+        db.flush()
+    admin = db.scalar(select(User).where(User.tenant_id == tenant.id, User.email == s.seed_admin_email))
+    if not admin:
+        db.add(User(tenant_id=tenant.id, email=s.seed_admin_email, full_name="Azizly Admin", role=Role.admin.value,
+                    password_hash=hash_password(s.seed_admin_password or secrets.token_urlsafe(16))))
+    for code, name in INITIAL_COURSES:
+        if not db.scalar(select(Course).where(Course.tenant_id == tenant.id, Course.code == code)):
+            db.add(Course(tenant_id=tenant.id, code=code, name=name, status="active"))
+    for name, email in INITIAL_EMPLOYEES:
+        emp = db.scalar(select(Employee).where(Employee.tenant_id == tenant.id, Employee.company_email == email))
+        if not emp:
+            emp = Employee(tenant_id=tenant.id, full_name=name, company_email=email, department="Sales",
+                           designation="Sales Executive", role=Role.employee.value, status="active",
+                           email_verified=False)
+            db.add(emp)
+            db.flush()
+        if not db.scalar(select(User).where(User.tenant_id == tenant.id, User.email == email)):
+            db.add(User(tenant_id=tenant.id, email=email, full_name=name, role=Role.employee.value,
+                        employee_id=emp.id,
+                        password_hash=hash_password(s.seed_employee_password or secrets.token_urlsafe(16))))
+    for kind in ("email", "margo", "whatsapp", "llm"):
+        if not db.scalar(select(Integration).where(Integration.tenant_id == tenant.id, Integration.kind == kind)):
+            db.add(Integration(tenant_id=tenant.id, kind=kind, mode="simulation", is_enabled=kind != "llm", config={}))
+    if not db.scalar(select(FollowUpRule).where(FollowUpRule.tenant_id == tenant.id)):
+        db.add_all([
+            FollowUpRule(tenant_id=tenant.id, name="Opened but not responded", trigger="opened_no_response",
+                         wait_days=3, max_follow_ups=2, action="create_task"),
+            FollowUpRule(tenant_id=tenant.id, name="Clicked link but not converted", trigger="clicked_no_conversion",
+                         wait_days=2, max_follow_ups=2, action="create_task"),
+        ])
+    db.commit()
+    return tenant
+
+
+if __name__ == "__main__":
+    init_db()
+    with SessionLocal() as db:
+        t = seed(db)
+        print(f"Seeded tenant '{t.name}' (id={t.id})")
