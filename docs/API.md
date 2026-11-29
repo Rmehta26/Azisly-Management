@@ -60,6 +60,17 @@ Roles: **admin** (everything), **manager** (students, leads, assignment, campaig
 | DELETE | `/api/segments/{sid}` | Delete Segment |
 | PUT | `/api/segments/{sid}` | Update Segment |
 
+## Course Outreach
+
+| Method | Path | Summary |
+|---|---|---|
+| GET | `/api/campaigns/{cid}/mergo-export` | Mergo-ready recipient file. Upload to Google Drive, open as a Google Sheet, then send with Mergo. |
+| GET | `/api/outreach` | List Outreach |
+| POST | `/api/outreach/launch` | Launch |
+| POST | `/api/outreach/preview` | Preview |
+| POST | `/api/outreach/test-email` | Render the sample mail for a real matching student; optionally email it to yourself. |
+| GET | `/api/outreach/{oid}` | Get Outreach |
+
 ## Courses
 
 | Method | Path | Summary |
@@ -92,6 +103,7 @@ Roles: **admin** (everything), **manager** (students, leads, assignment, campaig
 | POST | `/api/follow-ups/rules` | Create Rule |
 | PUT | `/api/follow-ups/rules/{rid}` | Update Rule |
 | GET | `/api/follow-ups/rules/{rid}/eligible` | Preview which leads currently qualify for this follow-up rule. |
+| POST | `/api/follow-ups/rules/{rid}/mergo-export` | Mergo-ready file of the students who currently qualify. Records the follow-up so they aren't exported twice |
 | POST | `/api/follow-ups/rules/{rid}/run` | Run |
 | PATCH | `/api/follow-ups/{fid}` | Update Follow Up |
 
@@ -121,13 +133,12 @@ Roles: **admin** (everything), **manager** (students, leads, assignment, campaig
 |---|---|---|
 | GET | `/api/audit-logs` | Audit Logs |
 | GET | `/api/integrations` | Integrations |
-| POST | `/api/margo/import` | Margo Import |
+| POST | `/api/mergo/import` | Import a Mergo campaign sheet (downloaded from Google Sheets) or a generic engagement report. |
 | GET | `/api/public/unsubscribe` | Unsubscribe |
 | GET | `/api/settings` | Get App Settings |
 | PATCH | `/api/settings` | Patch Settings |
 | GET | `/api/suppression` | Suppression |
 | POST | `/api/suppression` | Add Suppression |
-| POST | `/api/webhooks/margo/{tenant_slug}` | Margo Webhook |
 | GET | `/api/webhooks/whatsapp` | Whatsapp Verify |
 | POST | `/api/webhooks/whatsapp` | Whatsapp Webhook |
 

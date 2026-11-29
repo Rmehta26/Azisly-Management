@@ -22,6 +22,11 @@ class CourseIn(BaseModel):
     eligibility: str | None = None
     application_link: str | None = None
     status: str = "active"
+    email_subject: str | None = None
+    email_body: str | None = None
+    whatsapp_template: str | None = None
+    whatsapp_language: str | None = None
+    whatsapp_params: list[str] | None = None
 
 
 class CourseUpdate(BaseModel):
@@ -33,6 +38,11 @@ class CourseUpdate(BaseModel):
     eligibility: str | None = None
     application_link: str | None = None
     status: str | None = None
+    email_subject: str | None = None
+    email_body: str | None = None
+    whatsapp_template: str | None = None
+    whatsapp_language: str | None = None
+    whatsapp_params: list[str] | None = None
 
 
 @router.get("")
@@ -50,7 +60,9 @@ def list_courses(include_inactive: bool = True, user: User = Depends(get_current
 def create_course(body: CourseIn, request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     if body.status not in ("active", "inactive"):
         raise HTTPException(400, "status must be active or inactive")
-    c = Course(tenant_id=user.tenant_id, **body.model_dump())
+    data = body.model_dump()
+    data["whatsapp_params"] = data.get("whatsapp_params") or []
+    c = Course(tenant_id=user.tenant_id, **data)
     db.add(c)
     try:
         db.flush()
@@ -74,6 +86,8 @@ def update_course(course_id: int, body: CourseUpdate, request: Request, user: Us
     data = body.model_dump(exclude_unset=True)
     if "status" in data and data["status"] not in ("active", "inactive", "archived"):
         raise HTTPException(400, "Invalid status")
+    if "whatsapp_params" in data and data["whatsapp_params"] is None:
+        data["whatsapp_params"] = []
     for k, v in data.items():
         setattr(c, k, v)
     audit(db, user, "course.update", "course", c.id, data, request)

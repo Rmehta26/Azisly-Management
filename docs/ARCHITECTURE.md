@@ -12,7 +12,7 @@ React (Vite + Tailwind + Recharts)  ──HTTPS/JSON──▶  FastAPI (REST, JW
                                                         │
                          ┌──────────────────────────────┼───────────────────────┐
                          ▼                              ▼                       ▼
-                 Email provider (SMTP)         WhatsApp Cloud API         Margo (report import /
+                 Email provider (SMTP)         WhatsApp Cloud API         Mergo (report import /
                  or simulation outbox          or simulation              webhook)
 ```
 
@@ -30,7 +30,7 @@ React (Vite + Tailwind + Recharts)  ──HTTPS/JSON──▶  FastAPI (REST, JW
 | `services/notifications.py` | Per-employee Excel generation and assignment emails with idempotency, retries, resend |
 | `services/email_provider.py` | `simulation` (writes .eml, status *simulated*) or `smtp` (status *sent* only on server acceptance) |
 | `services/campaigns.py` | Recipient building, consent/suppression, personalization, daily-limit queue |
-| `services/margo.py`, `followups.py`, `whatsapp.py` | Engagement sync, rule-based follow-ups, WhatsApp Cloud API |
+| `services/mergo.py`, `followups.py`, `whatsapp.py` | Engagement sync, rule-based follow-ups, WhatsApp Cloud API |
 | `services/analytics.py` | All dashboard figures computed with SQL aggregates |
 | `worker.py` | Celery app and tasks. Without `REDIS_URL` tasks run eagerly in-process (development). |
 

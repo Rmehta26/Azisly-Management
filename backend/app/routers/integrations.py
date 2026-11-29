@@ -17,7 +17,7 @@ from ..models import (
     SuppressionEntry, Tenant, User, WhatsAppEvent,
 )
 from ..security import audit, require_admin, require_manager
-from ..services import margo, whatsapp
+from ..services import mergo, whatsapp
 from ..services.importer import store_upload
 from ..services.leads import auto_advance
 from ..services.tenant_settings import get_tenant_settings, update_tenant_settings
@@ -37,9 +37,10 @@ def integrations(user: User = Depends(require_manager), db: Session = Depends(ge
         "whatsapp": {"mode": s.whatsapp_mode,
                      "configured": bool(s.whatsapp_access_token and s.whatsapp_phone_number_id),
                      "webhook_url": "/api/webhooks/whatsapp", "verify_token_set": bool(s.whatsapp_verify_token)},
-        "margo": {"mode": "report_import" + ("+webhook" if s.margo_webhook_secret else ""),
-                  "webhook_url": f"/api/webhooks/margo/{db.get(Tenant, user.tenant_id).slug}",
-                  "note": "Margo's official API is not yet verified; import engagement reports or use the webhook."},
+        "mergo": {"mode": "google_sheet",
+                  "note": "Mergo (mergo.app) sends from a Google Sheet and has no API. Export recipients from a "
+                          "Course Outreach or Mergo campaign, open the file as a Google Sheet, send with Mergo, then "
+                          "download the sheet (with its 'Merge status' column) and import it here."},
         "stored": {k: {"mode": v.mode, "enabled": v.is_enabled, "config": v.config} for k, v in rows.items()},
     }
 
@@ -86,44 +87,25 @@ class SuppressIn(BaseModel):
 
 @router.post("/suppression")
 def add_suppression(body: SuppressIn, user: User = Depends(require_manager), db: Session = Depends(get_db)):
-    margo._suppress(db, user.tenant_id, body.channel, body.value.strip().lower(), body.reason)
+    mergo._suppress(db, user.tenant_id, body.channel, body.value.strip().lower(), body.reason)
     db.commit()
     return {"ok": True}
 
 
-# --------------------------------------------------------------------------- Margo
-@router.post("/margo/import")
-def margo_import(file: UploadFile = File(...), user: User = Depends(require_manager), db: Session = Depends(get_db)):
-    path = store_upload(user.tenant_id, file.filename or "margo.csv", file.file)
+# --------------------------------------------------------------------------- Mergo
+@router.post("/mergo/import")
+def mergo_import(file: UploadFile = File(...), user: User = Depends(require_manager), db: Session = Depends(get_db)):
+    """Import a Mergo campaign sheet (downloaded from Google Sheets) or a generic engagement report."""
+    path = store_upload(user.tenant_id, file.filename or "mergo.csv", file.file)
     try:
-        events = margo.parse_report(path)
+        events, info = mergo.parse_report_detailed(path)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    stats = margo.apply_events(db, user.tenant_id, events, source="margo_import")
-    audit(db, user, "margo.import", details={"file": file.filename, **stats})
+    stats = mergo.apply_events(db, user.tenant_id, events, source="mergo_import")
+    stats.update(info)
+    audit(db, user, "mergo.import", details={"file": file.filename, **stats})
     db.commit()
     return stats
-
-
-@router.post("/webhooks/margo/{tenant_slug}")
-async def margo_webhook(tenant_slug: str, request: Request, x_margo_secret: str | None = Header(None),
-                        db: Session = Depends(get_db)):
-    secret = get_settings().margo_webhook_secret
-    if not secret or not x_margo_secret or not hmac.compare_digest(secret, x_margo_secret):
-        raise HTTPException(401, "Invalid webhook secret")
-    tenant = db.scalar(select(Tenant).where(Tenant.slug == tenant_slug))
-    if not tenant:
-        raise HTTPException(404, "Unknown tenant")
-    payload = await request.json()
-    items = payload if isinstance(payload, list) else payload.get("events", [payload])
-    events = []
-    for it in items:
-        ev = margo.EVENT_ALIASES.get(str(it.get("event", "")).lower())
-        email = str(it.get("email", "")).strip().lower()
-        if ev and email:
-            events.append({"email": email, "event": ev, "timestamp": margo._parse_ts(it.get("timestamp")),
-                           "campaign": it.get("campaign")})
-    return margo.apply_events(db, tenant.id, events, source="margo_webhook")
 
 
 # --------------------------------------------------------------------------- WhatsApp Cloud API webhook
@@ -169,7 +151,7 @@ async def whatsapp_webhook(request: Request, x_hub_signature_256: str | None = H
                 student.whatsapp_opt_in = False
                 db.add(ConsentRecord(tenant_id=tid, student_id=student.id, channel="whatsapp", status="opt_out",
                                      source="whatsapp_reply", notes=text))
-                margo._suppress(db, tid, "whatsapp", student.mobile, "unsubscribed")
+                mergo._suppress(db, tid, "whatsapp", student.mobile, "unsubscribed")
             else:
                 for lead in db.scalars(select(CourseLead).where(CourseLead.student_id == student.id)).all():
                     auto_advance(db, lead, "responded", source="whatsapp")
@@ -192,7 +174,7 @@ def unsubscribe(token: str, db: Session = Depends(get_db)):
             db.add(ConsentRecord(tenant_id=st.tenant_id, student_id=st.id, channel="email", status="opt_out",
                                  source="unsubscribe", notes=f"Unsubscribe link {datetime.now(timezone.utc).isoformat()}"))
         if st.email:
-            margo._suppress(db, st.tenant_id, "email", st.email, "unsubscribed")
+            mergo._suppress(db, st.tenant_id, "email", st.email, "unsubscribed")
         db.execute(update(CampaignRecipient).where(CampaignRecipient.student_id == st.id,
                                                    CampaignRecipient.status == "queued")
                    .values(status="skipped", skip_reason="unsubscribed").execution_options(synchronize_session=False))

@@ -108,6 +108,21 @@ def preview(db: Session, c: Campaign, sample: int = 20) -> dict:
     }
 
 
+def validate_whatsapp_template(db: Session, tenant_id: int, template: str | None, language: str,
+                               params: list) -> None:
+    """Once approved templates are registered (Settings), only those may be used, with the right parameter count."""
+    if not template:
+        raise ValueError("A WhatsApp template is required")
+    templates = get_tenant_settings(db, tenant_id)["whatsapp_templates"]
+    if not templates:
+        return
+    match = next((t for t in templates if t["name"] == template and t["language"] == language), None)
+    if not match:
+        raise ValueError(f"'{template}' ({language}) is not in the approved WhatsApp template list (Settings).")
+    if len(params) != match["params"]:
+        raise ValueError(f"Template '{match['name']}' needs exactly {match['params']} parameters, got {len(params)}.")
+
+
 def placeholder_warnings(db: Session, c: Campaign, eligible: list[Student]) -> list[str]:
     """Flag placeholders that would render empty, so messages don't go out with blanks."""
     text = " ".join([c.subject or "", c.body or ""] + list(c.whatsapp_params or []))
@@ -149,12 +164,13 @@ def build_recipients(db: Session, c: Campaign, student_ids: list[int] | None = N
     existing = set(db.scalars(select(CampaignRecipient.student_id).where(CampaignRecipient.campaign_id == c.id)).all())
     suppressed = _suppressed_values(db, c.tenant_id, c.channel)
     added = skipped = 0
+    ready_status = "exported" if c.delivery == "mergo" else "queued"
     for st in students:
         if st.id in existing:
             continue
         reason = skip_reason(st, c.channel, suppressed)
         db.add(CampaignRecipient(tenant_id=c.tenant_id, campaign_id=c.id, student_id=st.id,
-                                 lead_id=leads.get(st.id), status="skipped" if reason else "queued",
+                                 lead_id=leads.get(st.id), status="skipped" if reason else ready_status,
                                  skip_reason=reason))
         added += 0 if reason else 1
         skipped += 1 if reason else 0
@@ -165,6 +181,14 @@ def build_recipients(db: Session, c: Campaign, student_ids: list[int] | None = N
 def launch(db: Session, c: Campaign, student_ids: list[int] | None = None) -> dict:
     if c.status not in ("draft", "paused", "scheduled"):
         raise ValueError(f"Campaign in status '{c.status}' cannot be launched")
+    if c.delivery == "mergo":
+        if c.channel != "email":
+            raise ValueError("Mergo delivery is for email campaigns only")
+        res = build_recipients(db, c, student_ids)
+        c.status = "exported"  # nothing is sent by the platform; download the Mergo file(s)
+        c.started_at = c.started_at or datetime.now(timezone.utc)
+        db.commit()
+        return res
     if c.channel == "email" and not (c.subject and c.body):
         raise ValueError("Email campaigns need a subject and body")
     if c.channel == "whatsapp" and not c.whatsapp_template:
@@ -297,6 +321,58 @@ def _send_one(db: Session, c: Campaign, r: CampaignRecipient, course, job, today
             auto_advance(db, lead, "email_sent", source="campaign")
     db.commit()
     return status if status in ("sent", "simulated") else "failed"
+
+
+# --------------------------------------------------------------------------- Mergo mail-merge export
+# Column headers double as Mergo merge tags, e.g. "Hi {{First Name}}" in the Gmail draft.
+# Must not use Mergo's reserved headers ("Merge status", "Merge date") - Mergo adds those itself.
+MERGO_COLUMNS = ["Email Address", "First Name", "Full Name", "Course", "Course Link", "College", "Batch",
+                 "Qualification", "Assigned To", "Assigned To Email", "Lead ID", "Unsubscribe Link"]
+# Platform placeholder -> Mergo merge tag (used to convert the course's sample mail for pasting into Gmail)
+MERGO_TAGS = {"student_name": "{{Full Name}}", "first_name": "{{First Name}}", "course_name": "{{Course}}",
+              "course_link": "{{Course Link}}", "college_name": "{{College}}", "passing_year": "{{Batch}}",
+              "unsubscribe_link": "{{Unsubscribe Link}}"}
+
+
+def to_mergo_template(text: str | None) -> str:
+    return PLACEHOLDER_RE.sub(lambda m: MERGO_TAGS.get(m.group(1), m.group(0)), text or "")
+
+
+def mergo_rows(db: Session, c: Campaign) -> list[list]:
+    from ..models import Employee
+    course = db.get(Course, c.course_id) if c.course_id else None
+    q = (select(CampaignRecipient, Student).join(Student, Student.id == CampaignRecipient.student_id)
+         .where(CampaignRecipient.campaign_id == c.id, CampaignRecipient.status.in_(["exported", "sent"]))
+         .order_by(CampaignRecipient.id))
+    rows = []
+    owners: dict[int, tuple[str, str]] = {}
+    for r, st in db.execute(q).all():
+        owner = ("", "")
+        lead = db.get(CourseLead, r.lead_id) if r.lead_id else None
+        if lead and lead.assigned_employee_id:
+            if lead.assigned_employee_id not in owners:
+                e = db.get(Employee, lead.assigned_employee_id)
+                owners[e.id] = (e.full_name, e.company_email)
+            owner = owners[lead.assigned_employee_id]
+        rows.append([st.email, (st.full_name or "").split(" ")[0], st.full_name, course.name if course else "",
+                     (course.application_link or "") if course else "", st.college or "",
+                     st.passing_year or "", st.qualification, owner[0], owner[1],
+                     lead.lead_code if lead else "", unsubscribe_url(c.tenant_id, st.id)])
+    return rows
+
+
+def mergo_export(db: Session, c: Campaign, part: int | None) -> tuple[bytes, str, int]:
+    """Excel file for Mergo. Large lists are split into parts of `mergo_batch_size` (Gmail daily limit)."""
+    from .excel_export import safe_filename, table_workbook
+    size = int(get_tenant_settings(db, c.tenant_id)["mergo_batch_size"])
+    rows = mergo_rows(db, c)
+    parts = max(1, math.ceil(len(rows) / size))
+    if part is not None:
+        if not 1 <= part <= parts:
+            raise ValueError(f"part must be between 1 and {parts}")
+        rows = rows[(part - 1) * size: part * size]
+    name = safe_filename("Mergo", c.name, f"part{part}of{parts}" if part else "all") + ".xlsx"
+    return table_workbook("Recipients", MERGO_COLUMNS, rows), name, parts
 
 
 def campaign_stats(db: Session, campaign_id: int) -> dict:

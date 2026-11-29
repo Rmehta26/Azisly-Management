@@ -155,6 +155,12 @@ class Course(TenantMixin, Base):
     eligibility: Mapped[str | None] = mapped_column(Text, nullable=True)
     application_link: Mapped[str | None] = mapped_column(String(500), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="active")  # active | inactive | archived
+    # Sample outreach messages for this course (placeholders like {{student_name}}, {{course_link}})
+    email_subject: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    email_body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    whatsapp_template: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    whatsapp_language: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    whatsapp_params: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     created_at: Mapped[datetime] = _ts(default=utcnow)
 
 
@@ -296,7 +302,11 @@ class Campaign(TenantMixin, Base):
     whatsapp_template: Mapped[str | None] = mapped_column(String(200), nullable=True)
     whatsapp_language: Mapped[str] = mapped_column(String(10), default="en")
     whatsapp_params: Mapped[list] = mapped_column(JSON, default=list)
-    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft|scheduled|running|paused|completed|cancelled
+    # platform: sent by this system (SMTP / WhatsApp API). mergo: recipients exported for the Mergo mail-merge
+    # extension, which sends from Gmail; engagement comes back through Mergo report import / webhook.
+    delivery: Mapped[str] = mapped_column(String(20), default="platform", server_default="platform")
+    # draft|scheduled|running|paused|completed|cancelled|exported
+    status: Mapped[str] = mapped_column(String(20), default="draft")
     scheduled_at: Mapped[datetime | None] = _ts(nullable=True)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = _ts(default=utcnow)
@@ -342,7 +352,7 @@ class EmailEvent(TenantMixin, Base):
     recipient_id: Mapped[int | None] = mapped_column(ForeignKey("campaign_recipients.id"), nullable=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     event_type: Mapped[str] = mapped_column(String(20))  # sent|delivered|opened|clicked|responded|bounced|unsubscribed
-    source: Mapped[str] = mapped_column(String(20))  # margo_import | margo_webhook | provider
+    source: Mapped[str] = mapped_column(String(20))  # mergo_import | mergo_webhook | provider
     external_campaign: Mapped[str | None] = mapped_column(String(255), nullable=True)
     occurred_at: Mapped[datetime] = _ts(default=utcnow)
     dedupe_key: Mapped[str] = mapped_column(String(300))
@@ -450,7 +460,7 @@ class LeadStatusHistory(TenantMixin, Base):
     lead_id: Mapped[int] = mapped_column(ForeignKey("course_leads.id"), index=True)
     old_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
     new_status: Mapped[str] = mapped_column(String(30))
-    source: Mapped[str] = mapped_column(String(30), default="manual")  # manual | margo | whatsapp | campaign | system
+    source: Mapped[str] = mapped_column(String(30), default="manual")  # manual | mergo | whatsapp | campaign | system
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     changed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = _ts(default=utcnow)
@@ -493,14 +503,35 @@ class FollowUpRule(TenantMixin, Base):
     __tablename__ = "follow_up_rules"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
-    trigger: Mapped[str] = mapped_column(String(40))  # opened_no_response | clicked_no_conversion
+    trigger: Mapped[str] = mapped_column(String(40))  # opened_no_response | clicked_no_conversion | responded
     wait_days: Mapped[int] = mapped_column(Integer, default=3)
     max_follow_ups: Mapped[int] = mapped_column(Integer, default=2)
-    action: Mapped[str] = mapped_column(String(20), default="create_task")  # create_task | send_email
+    # create_task | send_email (platform SMTP) | mergo_export (file for Mergo) | whatsapp (template)
+    action: Mapped[str] = mapped_column(String(20), default="create_task")
     email_subject: Mapped[str | None] = mapped_column(String(300), nullable=True)
     email_body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    whatsapp_template: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    whatsapp_language: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    whatsapp_params: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     course_id: Mapped[int | None] = mapped_column(ForeignKey("courses.id"), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = _ts(default=utcnow)
+
+
+class Outreach(TenantMixin, Base):
+    """One 'Course Outreach' launch: target students -> course leads -> assignment -> email (Mergo) + WhatsApp."""
+    __tablename__ = "outreaches"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"))
+    filters: Mapped[dict] = mapped_column(JSON, default=dict)
+    excluded_student_ids: Mapped[list] = mapped_column(JSON, default=list)
+    student_count: Mapped[int] = mapped_column(Integer, default=0)
+    assignment_batch_id: Mapped[int | None] = mapped_column(ForeignKey("assignment_batches.id"), nullable=True)
+    email_campaign_id: Mapped[int | None] = mapped_column(ForeignKey("campaigns.id"), nullable=True)
+    whatsapp_campaign_id: Mapped[int | None] = mapped_column(ForeignKey("campaigns.id"), nullable=True)
+    summary: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = _ts(default=utcnow)
 
 
@@ -511,7 +542,7 @@ class ConsentRecord(TenantMixin, Base):
     student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
     channel: Mapped[str] = mapped_column(String(20))  # email | whatsapp
     status: Mapped[str] = mapped_column(String(20))  # opt_in | opt_out
-    source: Mapped[str] = mapped_column(String(50))  # import | admin | unsubscribe | margo | whatsapp_reply
+    source: Mapped[str] = mapped_column(String(50))  # import | admin | unsubscribe | mergo | whatsapp_reply
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     recorded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = _ts(default=utcnow)
@@ -532,7 +563,7 @@ class Integration(TenantMixin, Base):
     __tablename__ = "integrations"
     __table_args__ = (UniqueConstraint("tenant_id", "kind", name="uq_integration_kind"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    kind: Mapped[str] = mapped_column(String(30))  # email | margo | whatsapp | llm
+    kind: Mapped[str] = mapped_column(String(30))  # email | mergo | whatsapp | llm
     mode: Mapped[str] = mapped_column(String(20), default="simulation")
     is_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     config: Mapped[dict] = mapped_column(JSON, default=dict)

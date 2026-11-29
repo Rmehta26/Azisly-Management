@@ -1,10 +1,16 @@
-"""Margo engagement synchronization.
+"""Mergo (mergo.app) engagement synchronization.
 
-Margo's official API has not been verified for this project, so two supported paths exist:
-1. Import of Margo Excel/CSV engagement reports (long format with an event column, or wide format with
-   per-event columns such as Opened / Clicked / Bounced).
-2. A generic webhook endpoint accepting JSON events {email, event, timestamp, campaign}, protected by
-   a shared secret. Map Margo's real webhook fields here once their API documentation is available.
+Mergo is a Gmail / Google Sheets mail-merge add-on with no public API or webhooks. It sends from a Google Sheet and
+writes each recipient's latest state into the sheet's reserved "Merge status" column (and the send time into
+"Merge date"). Status values per Mergo's help centre (article 59): OPENED (includes CLICKED, RESPONDED and
+UNSUBSCRIBED), CLICKED, RESPONDED, UNSUBSCRIBED, BOUNCED, ALREADY_UNSUBSCRIBED, ALREADY_BOUNCED, INVALID_RECIPIENT,
+NO RECIPIENT, ERROR, RETRY_NEEDED, NOT_SENT, SCHEDULED.
+
+Supported imports (File > Download as .xlsx/.csv from Google Sheets):
+1. A Mergo campaign sheet (detected by its "Merge status" column). The status is a cumulative snapshot, so it is
+   expanded into events (e.g. CLICKED -> sent + opened + clicked) and re-importing after Mergo's hourly refresh
+   only adds what is new.
+2. Generic reports: an event column (Email, Event, Timestamp, Campaign) or per-event columns (Opened, Clicked...).
 """
 from __future__ import annotations
 
@@ -31,20 +37,73 @@ EVENT_ALIASES = {
     "hard bounce": "bounced", "soft bounce": "bounced", "unsubscribe": "unsubscribed",
     "unsubscribed": "unsubscribed", "opt out": "unsubscribed",
 }
-EVENT_TO_STATUS = {"opened": "opened", "clicked": "link_clicked", "responded": "responded"}
+EVENT_TO_STATUS = {"sent": "email_sent", "delivered": "email_sent", "opened": "opened", "clicked": "link_clicked",
+                   "responded": "responded"}
 EMAIL_COLS = {"email", "email address", "recipient", "recipient email", "to", "email id", "contact email"}
 EVENT_COLS = {"event", "event type", "status", "activity", "action"}
 TIME_COLS = {"timestamp", "time", "date", "event time", "event date", "occurred at", "datetime"}
 CAMPAIGN_COLS = {"campaign", "campaign name", "campaign id", "subject"}
 TRUTHY = {"yes", "y", "true", "1", "x"}
 
+# Mergo "Merge status" value -> events it implies (statuses are cumulative: OPENED includes later stages)
+MERGE_STATUS_EVENTS = {
+    "OPENED": ["sent", "opened"],
+    "CLICKED": ["sent", "opened", "clicked"],
+    "RESPONDED": ["sent", "opened", "responded"],
+    "UNSUBSCRIBED": ["sent", "opened", "unsubscribed"],
+    "ALREADY_UNSUBSCRIBED": ["unsubscribed"],
+    "BOUNCED": ["bounced"],
+    "ALREADY_BOUNCED": ["bounced"],
+    "INVALID_RECIPIENT": ["bounced"],
+    "SENT": ["sent"], "EMAIL_SENT": ["sent"], "DELIVERED": ["sent"],
+}
+MERGE_STATUS_NOT_SENT = {"SCHEDULED", "NOT_SENT", "NO_RECIPIENT", "ERROR", "RETRY_NEEDED", ""}
+
+
+def _status_key(v) -> str:
+    return "_".join((clean_str(v) or "").upper().replace("-", " ").split())
+
+
+def parse_mergo_sheet(df: pd.DataFrame, cols: dict, email_col: str) -> tuple[list[dict], dict]:
+    status_col = cols["merge status"]
+    date_col = cols.get("merge date")
+    course_col = cols.get("course")
+    events, counts = [], {}
+    for rec in df.to_dict(orient="records"):
+        email, _ = normalize_email(rec.get(email_col))
+        key = _status_key(rec.get(status_col))
+        counts[key or "BLANK"] = counts.get(key or "BLANK", 0) + 1
+        if not email or key in MERGE_STATUS_NOT_SENT:
+            continue
+        evs = MERGE_STATUS_EVENTS.get(key)
+        if evs is None:
+            evs = ["sent"] if "SENT" in key else []  # unknown future status containing SENT
+        ts = _parse_ts(rec.get(date_col)) if date_col else None
+        camp = clean_str(rec.get(course_col)) if course_col else None
+        for ev in evs:
+            events.append({"email": email, "event": ev, "timestamp": ts, "campaign": camp})
+    return events, counts
+
 
 def parse_report(path: Path) -> list[dict]:
+    return parse_report_detailed(path)[0]
+
+
+def parse_report_detailed(path: Path) -> tuple[list[dict], dict]:
     df = read_file(path).dropna(how="all")
     cols = {_norm_header(c): c for c in df.columns}
     email_col = next((cols[c] for c in cols if c in EMAIL_COLS), None)
     if not email_col:
-        raise ValueError("Margo report must contain an email column")
+        email_col = next((cols[c] for c in cols if "email" in c), None)
+    if not email_col:
+        raise ValueError("The file must contain an email column")
+    if "merge status" in cols:
+        events, counts = parse_mergo_sheet(df, cols, email_col)
+        return events, {"format": "mergo_sheet", "merge_status_counts": counts}
+    return _parse_generic(df, cols, email_col), {"format": "generic"}
+
+
+def _parse_generic(df: pd.DataFrame, cols: dict, email_col: str) -> list[dict]:
     event_col = next((cols[c] for c in cols if c in EVENT_COLS), None)
     time_col = next((cols[c] for c in cols if c in TIME_COLS), None)
     camp_col = next((cols[c] for c in cols if c in CAMPAIGN_COLS), None)
@@ -125,7 +184,7 @@ def apply_events(db: Session, tenant_id: int, events: list[dict], source: str) -
             if st.email_opt_in:
                 st.email_opt_in = False
                 db.add(ConsentRecord(tenant_id=tenant_id, student_id=st.id, channel="email", status="opt_out",
-                                     source="margo", notes=f"Unsubscribed via Margo ({ev.get('campaign') or ''})"))
+                                     source="mergo", notes=f"Unsubscribed via Mergo ({ev.get('campaign') or ''})"))
             _suppress(db, tenant_id, "email", email, "unsubscribed")
             db.execute(update(CampaignRecipient).where(CampaignRecipient.student_id == st.id,
                                                        CampaignRecipient.status == "queued")
@@ -140,6 +199,10 @@ def apply_events(db: Session, tenant_id: int, events: list[dict], source: str) -
         new_status = EVENT_TO_STATUS.get(etype)
         if not new_status:
             continue
+        # Mergo actually sent it: exported recipients of Mergo campaigns become "sent"
+        db.execute(update(CampaignRecipient).where(CampaignRecipient.student_id == st.id,
+                                                   CampaignRecipient.status == "exported")
+                   .values(status="sent", sent_at=ts).execution_options(synchronize_session=False))
         course_id = _course_for_campaign(db, tenant_id, ev.get("campaign"))
         q = select(CourseLead).where(CourseLead.tenant_id == tenant_id, CourseLead.student_id == st.id)
         if course_id:

@@ -17,7 +17,8 @@ Last updated: 2026-11-30
 | 6b | Two concurrent assignment operations never double-assign | ✅ |
 | 7 | Campaign recipient selection, consent suppression, queue, daily limit (2/day → 2,2,0 over days) | ✅ |
 | 8 | CRM status updates, notes, calls, follow-ups, history, analytics reflect changes | ✅ |
-| 9 | Margo report import → eligible follow-ups, responded excluded, unsubscribe suppressed, webhook auth | ✅ |
+| 9 | Mergo report import → eligible follow-ups, responded excluded, unsubscribe suppressed; real Mergo sheet ("Merge status") import, idempotent re-import | ✅ |
+| 14 | **Course Outreach end to end**: B.Tech batch → BDM, select all minus 2, equal split to 4 employees (owned leads kept), notifications per employee, Mergo file (columns, owner, Gmail-sized parts), WhatsApp only with consent, Mergo sheet import → statuses, follow-ups for opened / clicked / responded (Mergo export + WhatsApp) | ✅ |
 | 10 | WhatsApp flow in labelled simulation mode, opt-in enforced, inbound replies, STOP opt-out | ✅ |
 
 | 12 | Login lockout after 5 failed attempts; admin password reset unlocks; audit entry | ✅ |
@@ -45,11 +46,13 @@ Test runs (2026-11-30): **84 passed on SQLite** and **84 passed on PostgreSQL** 
 | CRM: profiles, course-wise leads, statuses, notes, communication history | ✅ | |
 | Follow-ups: manual + rule-based (opened/no response, clicked/no conversion) | ✅ | |
 | Email campaigns: composer, personalization, schedule, daily limit, unsubscribe link/header | ✅ | |
-| Margo: report import + webhook | ✅ | Margo's official API format is unverified; webhook uses a generic JSON schema |
+| Mergo (mergo.app) via Google Sheets | ✅ | Export: Mergo-ready file (`Email Address` + merge-tag columns, no reserved headers), split by `mergo_batch_size`. Import: Mergo campaign sheet; `Merge status` values per Mergo help centre article 59. Mergo has no API/webhooks (webhook removed). Not yet tried with a real Mergo account |
+| Course Outreach (one-screen workflow) | ✅ | Course → filters → select all / untick → assign → Mergo email + WhatsApp → launch; sample mail per course; test email; history with Mergo file downloads. Previewed on the real data (B.Tech 2022 → BDM: 153 students); not launched on real data |
+| Follow-up actions: Mergo export, WhatsApp; trigger: responded | ✅ | |
 | WhatsApp Cloud API: templates, webhook (verify + signature), statuses, replies | 🟨 | Simulation tested; production call follows Meta's documented format but hasn't been run with real credentials |
 | Job posting: CRUD, JD upload & text extraction, eligibility, shortlisting, applications | ✅ | |
 | Analytics: overview, course, employee, assignment, campaign | ✅ | |
-| React frontend (all 15 modules) | ✅ (manual) | Builds cleanly (Vite). Every page opened with no console errors. Click-tested in the browser: admin & employee login, dashboard, import upload → auto-mapping → row correction → commit, assignment preview → confirm, notification history, employee view (own leads only), lead status update, email campaign create → preview (with blank-placeholder warnings) → launch to selected → completed (simulated), job create → eligible students → shortlist → status, Margo report upload → status updates + unsubscribe suppression |
+| React frontend (all 15 modules) | ✅ (manual) | Builds cleanly (Vite). Every page opened with no console errors. Click-tested in the browser: admin & employee login, dashboard, import upload → auto-mapping → row correction → commit, assignment preview → confirm, notification history, employee view (own leads only), lead status update, email campaign create → preview (with blank-placeholder warnings) → launch to selected → completed (simulated), job create → eligible students → shortlist → status, Mergo report upload → status updates + unsubscribe suppression |
 | Excel sheet selection on import | ✅ | `sheet_name` on upload ("final" matches "Final Sheet"); empty `Unnamed:` columns dropped |
 | Database migrations (Alembic) | ✅ | Applied automatically on startup; legacy DBs stamped as baseline; `alembic check` in CI. Applied to the real DB (backup taken first): 0001 → 0002, 61,555 students intact |
 | PostgreSQL | ✅ | Full suite passes; 70,000-row import: stage 17 s, commit 24 s |
@@ -79,7 +82,9 @@ Needs something from you (can't be finished without it):
 1. **Real email delivery**: SMTP credentials (e.g. Azure Communication Services or Office 365) and verified employee
    addresses. Everything works in simulation; real sending is untested.
 2. **WhatsApp production**: Meta Business account, phone number ID, access token, app secret, and approved templates.
-3. **Margo**: their API/webhook documentation, to map real webhook fields (report import already works).
+3. **Mergo**: one real round trip with your Mergo account (send a small batch, download the sheet, import it) to confirm the exact `Merge status` spelling Mergo writes.
+3b. **WhatsApp consent**: none of the imported students has a recorded WhatsApp opt-in, so WhatsApp currently reaches nobody.
+3c. **Batch data**: ~43,000 students have no usable passing batch (19,595 of them B.Tech), so batch filters miss them.
 4. **Course details**: descriptions, prices, eligibility and application links. Campaign previews warn while
    `{{course_link}}` is empty.
 

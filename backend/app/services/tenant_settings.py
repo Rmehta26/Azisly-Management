@@ -15,6 +15,9 @@ DEFAULTS = {
     "timezone": "Asia/Kolkata",
     # Meta-approved WhatsApp templates: [{"name", "language", "params", "description"}]
     "whatsapp_templates": [],
+    # Rows per Mergo export file: keep at or below the Gmail account's daily sending limit
+    # (about 2,000/day for Google Workspace, 500/day for personal Gmail).
+    "mergo_batch_size": 2000,
 }
 
 _TEMPLATE_NAME = re.compile(r"^[a-z0-9_]{1,512}$")
@@ -53,6 +56,8 @@ def update_tenant_settings(db: Session, tenant_id: int, updates: dict) -> dict:
         raise ValueError("notification_grouping must be per_course or combined")
     if "daily_email_limit" in allowed and int(allowed["daily_email_limit"]) < 0:
         raise ValueError("daily_email_limit must be >= 0")
+    if "mergo_batch_size" in allowed and not 1 <= int(allowed["mergo_batch_size"]) <= 100000:
+        raise ValueError("mergo_batch_size must be between 1 and 100000")
     if "whatsapp_templates" in allowed:
         allowed["whatsapp_templates"] = _validate_templates(allowed["whatsapp_templates"])
     t.settings = {**(t.settings or {}), **allowed}

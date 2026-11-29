@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -89,21 +90,33 @@ class RuleIn(BaseModel):
     email_body: str | None = None
     course_id: int | None = None
     is_active: bool = True
+    whatsapp_template: str | None = None
+    whatsapp_language: str | None = "en"
+    whatsapp_params: list[str] = []
 
 
 def _rule(r: FollowUpRule) -> dict:
     return {"id": r.id, "name": r.name, "trigger": r.trigger, "wait_days": r.wait_days,
             "max_follow_ups": r.max_follow_ups, "action": r.action, "email_subject": r.email_subject,
-            "email_body": r.email_body, "course_id": r.course_id, "is_active": r.is_active}
+            "email_body": r.email_body, "course_id": r.course_id, "is_active": r.is_active,
+            "whatsapp_template": r.whatsapp_template, "whatsapp_language": r.whatsapp_language,
+            "whatsapp_params": r.whatsapp_params or []}
 
 
-def _check(body: RuleIn):
-    if body.trigger not in svc.TRIGGERS:
-        raise HTTPException(400, f"trigger must be one of {list(svc.TRIGGERS)}")
-    if body.action not in ("create_task", "send_email"):
-        raise HTTPException(400, "action must be create_task or send_email")
+def _check(body: RuleIn, db: Session, user: User):
+    if body.trigger not in svc.TRIGGER_RULES:
+        raise HTTPException(400, f"trigger must be one of {list(svc.TRIGGER_RULES)}")
+    if body.action not in svc.ACTIONS:
+        raise HTTPException(400, f"action must be one of {list(svc.ACTIONS)}")
     if body.action == "send_email" and not (body.email_subject and body.email_body):
         raise HTTPException(400, "send_email rules need a subject and body")
+    if body.action == "whatsapp":
+        from ..services.campaigns import validate_whatsapp_template
+        try:
+            validate_whatsapp_template(db, user.tenant_id, body.whatsapp_template, body.whatsapp_language or "en",
+                                       body.whatsapp_params)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
     if body.wait_days < 0 or body.max_follow_ups < 1:
         raise HTTPException(400, "wait_days >= 0 and max_follow_ups >= 1")
 
@@ -115,7 +128,7 @@ def list_rules(user: User = Depends(require_manager), db: Session = Depends(get_
 
 @router.post("/rules")
 def create_rule(body: RuleIn, user: User = Depends(require_manager), db: Session = Depends(get_db)):
-    _check(body)
+    _check(body, db, user)
     r = FollowUpRule(tenant_id=user.tenant_id, **body.model_dump())
     db.add(r)
     db.commit()
@@ -124,7 +137,7 @@ def create_rule(body: RuleIn, user: User = Depends(require_manager), db: Session
 
 @router.put("/rules/{rid}")
 def update_rule(rid: int, body: RuleIn, user: User = Depends(require_manager), db: Session = Depends(get_db)):
-    _check(body)
+    _check(body, db, user)
     r = get_owned(db, FollowUpRule, rid, user)
     for k, v in body.model_dump().items():
         setattr(r, k, v)
@@ -142,4 +155,23 @@ def eligible(rid: int, user: User = Depends(require_manager), db: Session = Depe
 
 @router.post("/rules/{rid}/run")
 def run(rid: int, user: User = Depends(require_manager), db: Session = Depends(get_db)):
-    return svc.run_rule(db, get_owned(db, FollowUpRule, rid, user))
+    r = get_owned(db, FollowUpRule, rid, user)
+    if r.action == "mergo_export":
+        raise HTTPException(400, "This rule exports a Mergo file: use 'Download Mergo file' instead")
+    res = svc.run_rule(db, r)
+    res.pop("export_rows", None)
+    return res
+
+
+@router.post("/rules/{rid}/mergo-export")
+def mergo_export(rid: int, user: User = Depends(require_manager), db: Session = Depends(get_db)):
+    """Mergo-ready file of the students who currently qualify. Records the follow-up so they aren't exported twice
+    within the wait period (and never more than the rule's maximum)."""
+    r = get_owned(db, FollowUpRule, rid, user)
+    try:
+        content, name, count = svc.mergo_export_file(db, r)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Row-Count": str(count),
+                             "Access-Control-Expose-Headers": "X-Row-Count, Content-Disposition"})

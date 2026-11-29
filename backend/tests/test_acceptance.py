@@ -428,7 +428,7 @@ def test_08_crm_status(client, admin):
 
 
 # --------------------------------------------------------------------------- Test 9
-def test_09_margo_follow_ups(client, admin, tmp_path):
+def test_09_mergo_follow_ups(client, admin, tmp_path):
     # Students who got the campaign email
     with SessionLocal() as db:
         recips = db.query(CampaignRecipient).filter(CampaignRecipient.status == "simulated").all()
@@ -445,10 +445,10 @@ def test_09_margo_follow_ups(client, admin, tmp_path):
     ws.append([emails[3], "Unsubscribe", old, "AI Corporate Analyst Launch"])      # suppressed
     ws.append(["unknown@nowhere.com", "Opened", old, "x"])
     ws.append([emails[0], "Opened", old, "AI Corporate Analyst Launch"])           # exact duplicate
-    p = tmp_path / "margo.xlsx"
+    p = tmp_path / "mergo.xlsx"
     wb.save(p)
     with p.open("rb") as f:
-        r = client.post("/api/margo/import", headers=admin, files={"file": ("margo.xlsx", f)})
+        r = client.post("/api/mergo/import", headers=admin, files={"file": ("mergo.xlsx", f)})
     assert r.status_code == 200, r.text
     st = r.json()
     assert st["applied"] == 6 and st["duplicates"] == 1 and st["unknown_email"] == 1 and st["unsubscribed"] == 1
@@ -468,12 +468,26 @@ def test_09_margo_follow_ups(client, admin, tmp_path):
     assert any(l["status"] == "responded" for l in leads)
     sup = client.get("/api/suppression", headers=admin).json()
     assert any(s["value"] == emails[3] for s in sup)
-    # Webhook path with shared secret
-    r = client.post("/api/webhooks/margo/azizly", json=[{"email": emails[0], "event": "clicked"}])
-    assert r.status_code == 401
-    r = client.post("/api/webhooks/margo/azizly", headers={"X-Margo-Secret": "margo-test-secret"},
-                    json=[{"email": emails[0], "event": "clicked", "timestamp": old}])
-    assert r.status_code == 200 and r.json()["applied"] == 1
+    # Real Mergo campaign sheet (downloaded from Google Sheets) with its reserved "Merge status" column
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Email Address", "First Name", "Course", "Merge status", "Merge date"])
+    ws.append([emails[0], "A", "AI Corporate Analyst", "CLICKED", old])        # opened earlier -> now clicked too
+    ws.append(["never.sent@example.com", "B", "AI Corporate Analyst", "NOT_SENT", ""])
+    ws.append(["", "C", "AI Corporate Analyst", "NO RECIPIENT", ""])
+    p2 = tmp_path / "mergo_sheet.xlsx"
+    wb.save(p2)
+    with p2.open("rb") as f:
+        r = client.post("/api/mergo/import", headers=admin, files={"file": ("mergo_sheet.xlsx", f)})
+    st2 = r.json()
+    assert r.status_code == 200 and st2["format"] == "mergo_sheet"
+    assert st2["merge_status_counts"] == {"CLICKED": 1, "NOT_SENT": 1, "NO_RECIPIENT": 1}
+    assert st2["received"] == 3 and st2["applied"] == 3  # sent + opened + clicked (all new for this campaign key)
+    leads0 = client.get("/api/leads", headers=admin, params={"q": emails[0]}).json()["items"]
+    assert any(l["status"] == "link_clicked" for l in leads0)
+    with p2.open("rb") as f:  # re-import after Mergo's hourly refresh: nothing new
+        again = client.post("/api/mergo/import", headers=admin, files={"file": ("mergo_sheet.xlsx", f)}).json()
+    assert again["applied"] == 0 and again["duplicates"] == 3
 
 
 # --------------------------------------------------------------------------- Test 10
@@ -570,6 +584,133 @@ def test_13_dpdp_erasure(client, admin):
     assert client.post(f"/api/students/{sid}/erase", headers=admin, json={"reason": "again", "confirm_name": f"Erased student #{sid}"}).status_code == 409
     logs = client.get("/api/audit-logs", headers=admin, params={"action": "student.erase"}).json()
     assert logs and logs[0]["entity_id"] == str(sid)
+
+
+# --------------------------------------------------------------------------- Course Outreach (the core workflow)
+def test_14_course_outreach_end_to_end(client, admin, employees, tmp_path):
+    """Admin: B.Tech batch 2023 -> BDM. Select all (minus 2), assign to all four employees, export for Mergo,
+    WhatsApp to students with consent; import Mergo's sheet back; follow up opened / responded students."""
+    bdm = S["bdm"]
+    seg = {"op": "and", "conditions": [{"field": "qualification", "value": ["B.Tech"]},
+                                       {"field": "passing_year", "value": [2023]}]}
+    ids = client.post("/api/students/search/ids", headers=admin, json={"filters": seg}).json()["ids"]
+    excluded = ids[-2:]
+    # WhatsApp consent recorded for 5 students (e.g. collected on a form)
+    assert client.post("/api/students/bulk-update", headers=admin,
+                       json={"student_ids": ids[:5], "updates": {"whatsapp_opt_in": True}}).json()["updated"] == 5
+    # Course sample mail
+    client.patch(f"/api/courses/{bdm}", headers=admin, json={
+        "email_subject": "{{student_name}}, grow your career with {{course_name}}",
+        "body": None, "email_body": "Hi {{student_name}} ({{college_name}}, {{passing_year}}), apply: {{course_link}}",
+        "application_link": "https://azizly.example/bdm"})
+    t = client.post("/api/outreach/test-email", headers=admin, json={
+        "course_id": bdm, "subject": "{{student_name}}, grow with {{course_name}}",
+        "body": "Hi {{student_name}}, apply: {{course_link}}", "filters": seg, "send": True}).json()
+    assert "grow with BDM" in t["subject"] and "https://azizly.example/bdm" in t["body"]
+    assert t["mergo_body"] == "Hi {{Full Name}}, apply: {{Course Link}}" and t["status"] == "simulated"
+
+    all_emps = [employees[n]["id"] for n in ("Rashmi", "Yatin", "Ashna", "Shrijan")]
+    req = {"name": "BDM - B.Tech 2023", "course_id": bdm, "filters": seg, "excluded_student_ids": excluded,
+           "assign": {"employee_ids": all_emps, "method": "equal"},
+           "email": {"delivery": "mergo", "subject": "x", "body": "y"},
+           "whatsapp": {"enabled": True, "template": "course_intro", "language": "en",
+                        "params": ["{{student_name}}", "{{course_name}}"]}}
+    prev = client.post("/api/outreach/preview", headers=admin, json=req)
+    assert prev.status_code == 200, prev.text
+    p = prev.json()
+    assert p["students"] == len(ids) - 2 == 228
+    assert p["already_owned"] == 20 and p["assignable"] == 208  # 20 BDM leads already owned (kept)
+    assert sorted(d["count"] for d in p["distribution"]) == [52, 52, 52, 52]
+    assert p["email"]["delivery"] == "mergo" and p["email"]["eligible"] == 228 and p["email"]["mergo_files"] == 1
+    assert p["whatsapp"]["eligible"] == 5 and p["whatsapp"]["excluded"]["no_whatsapp_opt_in"] == 223
+    assert any("no recorded WhatsApp opt-in" in w for w in p["warnings"])
+
+    r = client.post("/api/outreach/launch", headers=admin, json=req)
+    assert r.status_code == 200, r.text
+    o = r.json()
+    assert o["summary"]["assigned"] == 208 and o["summary"]["leads_created"] == 208
+    assert o["email_campaign"]["delivery"] == "mergo" and o["email_campaign"]["status"] == "exported"
+    assert o["email_campaign"]["stats"] == {"exported": 228}
+    assert o["whatsapp_campaign"]["stats"] == {"simulated": 5, "skipped": 223}
+    # No student ended up with two owners; excluded students got no BDM lead
+    assert client.get("/api/assignments/integrity", headers=admin).json()["leads_with_multiple_active_owners"] == 0
+    with SessionLocal() as db:
+        assert db.query(CourseLead).filter(CourseLead.course_id == bdm, CourseLead.student_id.in_(excluded)).count() == 0
+    # Each employee was notified with only their BDM leads
+    b = client.get(f"/api/assignments/batches/{o['assignment_batch_id']}", headers=admin).json()
+    assert sorted((n["employee_name"], n["lead_count"], n["course_name"]) for n in b["notifications"]) == [
+        ("Ashna", 52, "BDM"), ("Rashmi", 52, "BDM"), ("Shrijan", 52, "BDM"), ("Yatin", 52, "BDM")]
+
+    # Mergo file: Email Address + merge-tag columns, owner per row
+    xl = client.get(f"/api/campaigns/{o['email_campaign_id']}/mergo-export", headers=admin)
+    assert xl.status_code == 200
+    ws = load_workbook(io.BytesIO(xl.content)).active
+    header = [c.value for c in ws[1]]
+    assert header[:4] == ["Email Address", "First Name", "Full Name", "Course"]
+    assert "Merge status" not in header and "Merge date" not in header
+    rows = list(ws.iter_rows(min_row=2, values_only=True))
+    assert len(rows) == 228 and all(r[3] == "BDM" and r[4] == "https://azizly.example/bdm" for r in rows)
+    assert {r[header.index("Assigned To")] for r in rows} == {"Rashmi", "Yatin", "Ashna", "Shrijan"}
+    # Split into Gmail-sized parts
+    client.patch("/api/settings", headers=admin, json={"mergo_batch_size": 100})
+    part3 = client.get(f"/api/campaigns/{o['email_campaign_id']}/mergo-export", headers=admin, params={"part": 3})
+    assert len(list(load_workbook(io.BytesIO(part3.content)).active.iter_rows(min_row=2))) == 28
+    assert client.get(f"/api/campaigns/{o['email_campaign_id']}/mergo-export", headers=admin,
+                      params={"part": 4}).status_code == 400
+    client.patch("/api/settings", headers=admin, json={"mergo_batch_size": 2000})
+
+    # Mergo sent it; import the campaign sheet with its Merge status column
+    old = (datetime.now(timezone.utc) - timedelta(days=4)).strftime("%Y-%m-%d %H:%M")
+    e_open, e_click, e_resp, e_none = rows[0][0], rows[1][0], rows[2][0], rows[3][0]
+    wb = Workbook()
+    sh = wb.active
+    sh.append(header + ["Merge status", "Merge date"])
+    for row, status in ((rows[0], "OPENED"), (rows[1], "CLICKED"), (rows[2], "RESPONDED"), (rows[3], "EMAIL_SENT")):
+        sh.append(list(row) + [status, old])
+    pth = tmp_path / "mergo_bdm.xlsx"
+    wb.save(pth)
+    with pth.open("rb") as f:
+        imp = client.post("/api/mergo/import", headers=admin, files={"file": ("BDM.xlsx", f)}).json()
+    assert imp["format"] == "mergo_sheet" and imp["unknown_email"] == 0
+    stats = client.get(f"/api/campaigns/{o['email_campaign_id']}", headers=admin).json()["stats"]
+    assert stats == {"exported": 224, "sent": 4}
+
+    def bdm_status(email):
+        return next(l["status"] for l in client.get("/api/leads", headers=admin, params={"q": email}).json()["items"]
+                    if l["course_id"] == bdm)
+    assert [bdm_status(e) for e in (e_open, e_click, e_resp, e_none)] == ["opened", "link_clicked", "responded", "email_sent"]
+
+    # Follow-ups only to students who opened / clicked / responded
+    rules = {r["trigger"]: r for r in client.get("/api/follow-ups/rules", headers=admin).json()}
+    opened = {i["email"] for i in client.get(f"/api/follow-ups/rules/{rules['opened_no_response']['id']}/eligible",
+                                             headers=admin).json()["items"]}
+    assert e_open in opened and e_click in opened and e_resp not in opened and e_none not in opened
+    r = client.post("/api/follow-ups/rules", headers=admin, json={
+        "name": "Responded - next steps (Mergo)", "trigger": "responded", "wait_days": 0, "max_follow_ups": 1,
+        "action": "mergo_export", "course_id": bdm})
+    assert r.status_code == 200, r.text
+    rid = r.json()["id"]
+    assert client.post(f"/api/follow-ups/rules/{rid}/run", headers=admin).status_code == 400  # needs a download
+    exp = client.post(f"/api/follow-ups/rules/{rid}/mergo-export", headers=admin)
+    assert exp.status_code == 200 and exp.headers["X-Row-Count"] == "1"
+    frow = list(load_workbook(io.BytesIO(exp.content)).active.iter_rows(min_row=2, values_only=True))
+    assert [x[0] for x in frow] == [e_resp]
+    assert client.post(f"/api/follow-ups/rules/{rid}/mergo-export", headers=admin).headers["X-Row-Count"] == "0"
+    # WhatsApp follow-up for clickers (only those with consent)
+    r = client.post("/api/follow-ups/rules", headers=admin, json={
+        "name": "Clicked - WhatsApp nudge", "trigger": "clicked_no_conversion", "wait_days": 1, "max_follow_ups": 1,
+        "action": "whatsapp", "whatsapp_template": "course_intro", "whatsapp_language": "en",
+        "whatsapp_params": ["{{student_name}}", "{{course_name}}"], "course_id": bdm})
+    assert r.status_code == 200, r.text
+    run = client.post(f"/api/follow-ups/rules/{r.json()['id']}/run", headers=admin).json()
+    clicked_has_consent = rows[1][0] in {s["email"] for s in client.post("/api/students/search", headers=admin, json={
+        "filters": {"conditions": [{"field": "student_id", "value": ids[:5]}]}, "page_size": 10}).json()["items"]}
+    assert run["messages_sent"] == (1 if clicked_has_consent else 0)
+    assert client.post("/api/follow-ups/rules", headers=admin, json={
+        "name": "bad", "trigger": "responded", "action": "whatsapp", "whatsapp_template": "nope"}).status_code == 400
+    # Listing
+    lst = client.get("/api/outreach", headers=admin).json()
+    assert lst[0]["id"] == o["id"] and lst[0]["email_campaign"]["mergo_files"] == 1
 
 
 # --------------------------------------------------------------------------- extra

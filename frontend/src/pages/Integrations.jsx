@@ -7,13 +7,13 @@ export default function Integrations() {
   const sup = useAsync(() => api('/suppression'), [])
   const [res, setRes] = useState(null)
   const [err, setErr] = useState(null)
-  const importMargo = async (e) => {
+  const importMergo = async (e) => {
     e.preventDefault()
     const file = e.target.file.files[0]
     if (!file) return
     const fd = new FormData(); fd.append('file', file)
     setErr(null)
-    try { setRes(await api('/margo/import', { method: 'POST', form: fd })); sup.reload() } catch (x) { setErr(x.message) }
+    try { setRes(await api('/mergo/import', { method: 'POST', form: fd })); sup.reload() } catch (x) { setErr(x.message) }
   }
   const d = s.data
   return (
@@ -37,19 +37,21 @@ export default function Integrations() {
             <div>Verify token set: {d.whatsapp.verify_token_set ? 'Yes' : 'No'}</div>
           </div>
           <div className="card space-y-1 text-sm">
-            <h2 className="h2">Margo</h2>
-            <div>Mode: <b>{d.margo.mode}</b></div>
-            <div>Webhook: <code className="break-all">{d.margo.webhook_url}</code> (header X-Margo-Secret)</div>
-            <p className="text-xs text-slate-500">{d.margo.note}</p>
+            <h2 className="h2">Mergo (Gmail mail merge)</h2>
+            <div>Works through: <b>Google Sheets</b> (Mergo has no API)</div>
+            <p className="text-xs text-slate-500">{d.mergo.note}</p>
           </div>
         </div>
       )}
-      <form onSubmit={importMargo} className="card space-y-2">
-        <h2 className="h2">Import Margo engagement report (.xlsx / .csv)</h2>
-        <p className="text-xs text-slate-500">Either an event column (Email, Event, Timestamp, Campaign) or per-event columns (Email, Opened, Clicked, Bounced, Unsubscribed…). Duplicate events are ignored.</p>
+      <form onSubmit={importMergo} className="card space-y-2">
+        <h2 className="h2">Import Mergo results</h2>
+        <p className="text-xs text-slate-500">In Google Sheets, open your Mergo campaign sheet and use File → Download → Microsoft Excel (.xlsx) or CSV, then import it here.
+          Mergo's <b>Merge status</b> column (OPENED, CLICKED, RESPONDED, BOUNCED, UNSUBSCRIBED…) updates each student's lead status, opts out unsubscribers and drives the follow-up rules.
+          Mergo refreshes statuses hourly; re-importing the same sheet later only adds what changed.</p>
         <div className="flex gap-2"><input type="file" name="file" accept=".xlsx,.csv" className="input" /><button className="btn">Import</button></div>
         <ErrorBox error={err} />
-        {res && <Notice tone="green">Received {res.received}, applied {res.applied}, duplicates {res.duplicates}, unknown emails {res.unknown_email}, lead status updates {res.status_updates}, unsubscribed {res.unsubscribed}, bounced {res.bounced}, rule follow-ups cancelled {res.follow_ups_cancelled}.</Notice>}
+        {res?.merge_status_counts && <Notice>Mergo sheet detected. Merge status counts: {Object.entries(res.merge_status_counts).map(([k, v]) => `${k} ${v}`).join(' · ')}</Notice>}
+        {res && <Notice tone="green">Events received {res.received}, new {res.applied}, duplicates {res.duplicates}, unknown emails {res.unknown_email}, lead status updates {res.status_updates}, unsubscribed {res.unsubscribed}, bounced {res.bounced}, rule follow-ups cancelled {res.follow_ups_cancelled}.</Notice>}
       </form>
       <div className="card overflow-x-auto">
         <h2 className="h2 mb-2">Suppression list</h2>

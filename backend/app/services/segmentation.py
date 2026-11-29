@@ -57,6 +57,11 @@ def build_condition(tenant_id: int, node: dict) -> ColumnElement | None:
     field, op, value = node.get("field"), node.get("operator", "in"), node.get("value")
     course_id = node.get("course_id")
 
+    if field == "student_id":  # used for "select all, then untick a few" (operator not_in)
+        vals = [int(v) for v in _as_list(value)]
+        if not vals:
+            return None
+        return Student.id.not_in(vals) if op == "not_in" else Student.id.in_(vals)
     if field == "qualification":
         vals = _as_list(value)
         if not vals:

@@ -12,7 +12,8 @@ export default function Courses() {
   const [err, setErr] = useState(null)
   const isAdmin = user.role === 'admin'
   const save = async (c) => {
-    const body = { ...c, price: c.price === '' || c.price === null ? null : Number(c.price) }
+    const body = { ...c, price: c.price === '' || c.price === null ? null : Number(c.price),
+      whatsapp_params: Array.isArray(c.whatsapp_params) ? c.whatsapp_params : (c.whatsapp_params || '').split(',').map((s) => s.trim()).filter(Boolean) }
     Object.keys(body).forEach((k) => body[k] === '' && (body[k] = null))
     try {
       if (c.id) await api(`/courses/${c.id}`, { method: 'PATCH', body })
@@ -66,6 +67,12 @@ export default function Courses() {
             <Field label="status"><select className="input" value={edit.status} onChange={(e) => setEdit({ ...edit, status: e.target.value })}><option>active</option><option>inactive</option></select></Field>
             <div className="md:col-span-2"><Field label="description"><textarea className="input" rows={3} value={edit.description ?? ''} onChange={(e) => setEdit({ ...edit, description: e.target.value })} /></Field></div>
             <div className="md:col-span-2"><Field label="eligibility criteria"><textarea className="input" rows={2} value={edit.eligibility ?? ''} onChange={(e) => setEdit({ ...edit, eligibility: e.target.value })} /></Field></div>
+            <div className="md:col-span-2 border-t pt-3"><div className="h2">Sample outreach messages</div>
+              <p className="text-xs text-slate-500">Used to pre-fill Course Outreach. Placeholders: {'{{student_name}} {{course_name}} {{course_link}} {{college_name}} {{passing_year}}'}</p></div>
+            <div className="md:col-span-2"><Field label="sample mail subject"><input className="input" value={edit.email_subject ?? ''} onChange={(e) => setEdit({ ...edit, email_subject: e.target.value })} /></Field></div>
+            <div className="md:col-span-2"><Field label="sample mail"><textarea className="input" rows={6} value={edit.email_body ?? ''} onChange={(e) => setEdit({ ...edit, email_body: e.target.value })} /></Field></div>
+            <Field label="WhatsApp template"><input className="input" value={edit.whatsapp_template ?? ''} onChange={(e) => setEdit({ ...edit, whatsapp_template: e.target.value })} placeholder="course_intro" /></Field>
+            <Field label="WhatsApp parameters (comma separated)"><input className="input" value={Array.isArray(edit.whatsapp_params) ? edit.whatsapp_params.join(', ') : (edit.whatsapp_params ?? '')} onChange={(e) => setEdit({ ...edit, whatsapp_params: e.target.value })} placeholder="{{student_name}}, {{course_name}}" /></Field>
             <button className="btn" onClick={() => save(edit)}>Save</button>
           </div>
         </Modal>

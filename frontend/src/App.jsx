@@ -16,12 +16,14 @@ import FollowUps from './pages/FollowUps'
 import Analytics from './pages/Analytics'
 import Integrations from './pages/Integrations'
 import Settings from './pages/Settings'
+import Outreach from './pages/Outreach'
 
 const AuthCtx = createContext(null)
 export const useAuth = () => useContext(AuthCtx)
 
 const NAV = [
   { to: '/', label: 'Dashboard', roles: ['admin', 'manager', 'employee'] },
+  { to: '/outreach', label: 'Course Outreach', roles: ['admin', 'manager'] },
   { to: '/students', label: 'Student Database', roles: ['admin', 'manager'] },
   { to: '/imports', label: 'Data Import', roles: ['admin', 'manager'] },
   { to: '/courses', label: 'Course Management', roles: ['admin', 'manager'] },
@@ -106,6 +108,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={auth.user ? <Navigate to="/" /> : <Login />} />
         <Route path="/" element={<Protected><Dashboard /></Protected>} />
+        <Route path="/outreach" element={<Protected roles={M}><Outreach /></Protected>} />
         <Route path="/students" element={<Protected roles={M}><Students /></Protected>} />
         <Route path="/imports" element={<Protected roles={M}><Imports /></Protected>} />
         <Route path="/courses" element={<Protected roles={M}><Courses /></Protected>} />

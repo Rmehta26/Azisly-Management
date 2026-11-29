@@ -58,8 +58,6 @@ class Settings(BaseSettings):
     whatsapp_app_secret: str = ""
     whatsapp_verify_token: str = ""
 
-    # Margo webhook shared secret (sent in X-Margo-Secret header)
-    margo_webhook_secret: str = ""
 
     @property
     def is_sqlite(self) -> bool:

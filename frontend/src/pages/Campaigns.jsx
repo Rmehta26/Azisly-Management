@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, fmtDate } from '../api'
+import { api, download, fmtDate } from '../api'
 import { Badge, ErrorBox, Field, Modal, Notice, Stat, useAsync } from '../components/ui'
 import { EMPTY_FILTERS, StudentFilters, toSpec } from './Students'
 
@@ -60,14 +60,14 @@ function CreateCampaign({ channel, onClose, onDone }) {
   const ph = useAsync(() => api('/campaigns/placeholders'), [])
   const tenantSettings = useAsync(() => api('/settings'), [])
   const templates = tenantSettings.data?.whatsapp_templates || []
-  const [c, setC] = useState({ name: '', channel: channel || 'email', campaign_type: 'course', course_id: '', job_id: '', segment_id: '', subject: '', body: '', whatsapp_template: '', whatsapp_language: 'en', whatsapp_params: '', scheduled_at: '' })
+  const [c, setC] = useState({ name: '', channel: channel || 'email', campaign_type: 'course', course_id: '', job_id: '', segment_id: '', subject: '', body: '', whatsapp_template: '', whatsapp_language: 'en', whatsapp_params: '', scheduled_at: '', delivery: 'mergo' })
   const [f, setF] = useState(EMPTY_FILTERS)
   const [err, setErr] = useState(null)
   const set = (k) => (e) => setC({ ...c, [k]: e.target.value })
   const submit = async () => {
     setErr(null)
     try {
-      const body = { ...c, course_id: c.course_id ? Number(c.course_id) : null, job_id: c.job_id ? Number(c.job_id) : null,
+      const body = { ...c, delivery: c.channel === 'email' ? c.delivery : 'platform', course_id: c.course_id ? Number(c.course_id) : null, job_id: c.job_id ? Number(c.job_id) : null,
         segment_id: c.segment_id ? Number(c.segment_id) : null, filters: c.segment_id ? {} : toSpec(f),
         whatsapp_params: c.whatsapp_params ? c.whatsapp_params.split(',').map((s) => s.trim()) : [],
         scheduled_at: c.scheduled_at ? new Date(c.scheduled_at).toISOString() : null }
@@ -91,6 +91,10 @@ function CreateCampaign({ channel, onClose, onDone }) {
         {!c.segment_id && <div className="rounded-lg border p-3"><StudentFilters f={f} setF={setF} courses={courses.data || []} employees={[]} /></div>}
         {c.channel === 'email' ? (
           <>
+            <div className="flex flex-wrap gap-4 text-sm">
+              <label><input type="radio" checked={c.delivery === 'mergo'} onChange={() => setC({ ...c, delivery: 'mergo' })} /> Send with <b>Mergo</b>: export a file, send from Gmail</label>
+              <label><input type="radio" checked={c.delivery === 'platform'} onChange={() => setC({ ...c, delivery: 'platform' })} /> Send from this platform (SMTP, daily limit)</label>
+            </div>
             <Field label="Subject"><input className="input" value={c.subject} onChange={set('subject')} /></Field>
             <Field label="Body"><textarea className="input" rows={6} value={c.body} onChange={set('body')} /></Field>
             <p className="text-xs text-slate-500">Placeholders: {(ph.data || []).map((p) => `{{${p}}}`).join(' ')}. An unsubscribe link is added automatically if missing.</p>
@@ -130,7 +134,7 @@ function CampaignModal({ id, onClose }) {
       <div className="space-y-3">
         <ErrorBox error={err} />
         <div className="flex flex-wrap gap-2">
-          <Badge value={d.status} /><span className="badge">{d.channel}</span>
+          <Badge value={d.status} /><span className="badge">{d.channel}{d.delivery === 'mergo' ? ' · Mergo' : ''}</span>
           {Object.entries(d.stats || {}).map(([k, v]) => <span key={k} className="badge">{k}: {v}</span>)}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -140,6 +144,7 @@ function CampaignModal({ id, onClose }) {
           {d.status === 'paused' && <button className="btn-secondary" onClick={() => act('resume')}>Resume</button>}
           {!['completed', 'cancelled'].includes(d.status) && <button className="btn-danger" onClick={() => act('cancel')}>Cancel</button>}
           <button className="btn-secondary" onClick={async () => setRecips(await api(`/campaigns/${id}/recipients`, { params: { page_size: 200 } }))}>View recipients</button>
+          {d.delivery === 'mergo' && d.status === 'exported' && <button className="btn" onClick={() => download(`/campaigns/${id}/mergo-export`, null, 'Mergo_recipients.xlsx')}>Download Mergo file (all)</button>}
         </div>
         {prev && (
           <div className="space-y-2 rounded-lg border p-3 text-sm">

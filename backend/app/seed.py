@@ -54,7 +54,7 @@ def seed(db: Session) -> Tenant:
             db.add(User(tenant_id=tenant.id, email=email, full_name=name, role=Role.employee.value,
                         employee_id=emp.id,
                         password_hash=hash_password(s.seed_employee_password or secrets.token_urlsafe(16))))
-    for kind in ("email", "margo", "whatsapp", "llm"):
+    for kind in ("email", "mergo", "whatsapp", "llm"):
         if not db.scalar(select(Integration).where(Integration.tenant_id == tenant.id, Integration.kind == kind)):
             db.add(Integration(tenant_id=tenant.id, kind=kind, mode="simulation", is_enabled=kind != "llm", config={}))
     if not db.scalar(select(FollowUpRule).where(FollowUpRule.tenant_id == tenant.id)):

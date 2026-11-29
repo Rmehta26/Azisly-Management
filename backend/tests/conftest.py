@@ -17,7 +17,6 @@ os.environ.update({
     "EMAIL_MODE": "simulation",
     "WHATSAPP_MODE": "simulation",
     "REDIS_URL": "",
-    "MARGO_WEBHOOK_SECRET": "margo-test-secret",
 })
 
 from fastapi.testclient import TestClient  # noqa: E402

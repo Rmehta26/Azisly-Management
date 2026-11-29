@@ -117,6 +117,6 @@ and `az login`. Review the SKUs and cost before running.
 |---|---|---|
 | Email | `EMAIL_MODE=simulation`: full MIME messages incl. Excel attachments are written to `storage/outbox/*.eml`; status **simulated** | `EMAIL_MODE=smtp` + `SMTP_HOST/PORT/USERNAME/PASSWORD`, `EMAIL_FROM_ADDRESS` (e.g. Azure Communication Services SMTP, Office 365). Status **sent** only when the server accepts the message |
 | WhatsApp | `WHATSAPP_MODE=simulation` | `WHATSAPP_MODE=production` + `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`; webhook `https://<host>/api/webhooks/whatsapp` |
-| Margo | Import engagement reports (Integrations page) | Webhook `POST /api/webhooks/margo/azizly` with header `X-Margo-Secret` (map fields once Margo's API docs are confirmed) |
+| Mergo ([mergo.app](https://www.mergo.app)) | Same in both modes. Mergo has no API, so it works through Google Sheets | 1) Course Outreach (or a Mergo campaign) → download the Mergo file. 2) Upload to Google Drive → open with Google Sheets. 3) Gmail draft from the sample mail using merge tags `{{Full Name}}`, `{{Course Link}}`…; send with Mergo choosing the `Email Address` column. 4) Later, download the sheet (with Mergo's `Merge status` column) → Integrations → Import Mergo results. Files are split by `mergo_batch_size` (default 2,000, Mergo's daily limit) |
 
 Before going live, verify each employee's company email (Employee Management → Edit → "Company email verified").

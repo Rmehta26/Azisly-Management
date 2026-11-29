@@ -28,7 +28,9 @@ def student(s: Student, leads: bool = False) -> dict:
 def course(c: Course) -> dict:
     return {"id": c.id, "code": c.code, "name": c.name, "description": c.description, "duration": c.duration,
             "price": float(c.price) if c.price is not None else None, "eligibility": c.eligibility,
-            "application_link": c.application_link, "status": c.status, "created_at": iso(c.created_at)}
+            "application_link": c.application_link, "status": c.status, "created_at": iso(c.created_at),
+            "email_subject": c.email_subject, "email_body": c.email_body, "whatsapp_template": c.whatsapp_template,
+            "whatsapp_language": c.whatsapp_language or "en", "whatsapp_params": c.whatsapp_params or []}
 
 
 def lead(l: CourseLead, with_student: bool = True) -> dict:
@@ -80,6 +82,7 @@ def campaign(c: Campaign, stats: dict | None = None) -> dict:
          "course_id": c.course_id, "job_id": c.job_id, "segment_id": c.segment_id, "filters": c.filters,
          "subject": c.subject, "body": c.body, "whatsapp_template": c.whatsapp_template,
          "whatsapp_language": c.whatsapp_language, "whatsapp_params": c.whatsapp_params, "status": c.status,
+         "delivery": c.delivery,
          "scheduled_at": iso(c.scheduled_at), "created_at": iso(c.created_at), "started_at": iso(c.started_at),
          "completed_at": iso(c.completed_at)}
     if stats is not None:

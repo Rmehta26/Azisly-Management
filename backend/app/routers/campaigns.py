@@ -80,6 +80,7 @@ class CampaignIn(BaseModel):
     whatsapp_template: str | None = None
     whatsapp_language: str = "en"
     whatsapp_params: list[str] = []
+    delivery: str = "platform"  # platform | mergo
     scheduled_at: datetime | None = None
 
 
@@ -99,17 +100,15 @@ def _validate(db: Session, user: User, body: CampaignIn) -> None:
     if body.segment_id:
         get_owned(db, StudentSegment, body.segment_id, user)
     if body.channel == "whatsapp":
-        from ..services.tenant_settings import get_tenant_settings
-        templates = get_tenant_settings(db, user.tenant_id)["whatsapp_templates"]
-        if templates:  # once templates are registered, only approved ones may be used
-            match = next((t for t in templates if t["name"] == body.whatsapp_template
-                          and t["language"] == body.whatsapp_language), None)
-            if not match:
-                raise HTTPException(400, f"'{body.whatsapp_template}' ({body.whatsapp_language}) is not in the approved "
-                                         "WhatsApp template list (Settings).")
-            if len(body.whatsapp_params) != match["params"]:
-                raise HTTPException(400, f"Template '{match['name']}' needs exactly {match['params']} parameters, "
-                                         f"got {len(body.whatsapp_params)}.")
+        try:
+            svc.validate_whatsapp_template(db, user.tenant_id, body.whatsapp_template, body.whatsapp_language,
+                                           body.whatsapp_params)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    if body.delivery not in ("platform", "mergo"):
+        raise HTTPException(400, "delivery must be platform or mergo")
+    if body.delivery == "mergo" and body.channel != "email":
+        raise HTTPException(400, "Mergo delivery is for email campaigns only")
     try:
         build_condition(user.tenant_id, body.filters)
     except (FilterError, ValueError) as e:

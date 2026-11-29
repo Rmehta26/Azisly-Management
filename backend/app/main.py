@@ -10,7 +10,7 @@ from .config import BASE_DIR, get_settings
 from .db import SessionLocal
 from .routers import (
     analytics, assignments, auth, campaigns, courses, employees, followups, imports, integrations, jobs, leads,
-    students,
+    outreach, students,
 )
 from .seed import init_db, seed
 
@@ -37,7 +37,7 @@ app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.co
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 for r in (auth, students, imports, courses, leads, employees, assignments, campaigns, followups, jobs,
-          integrations, analytics):
+          integrations, analytics, outreach):
     app.include_router(r.router)
 
 
