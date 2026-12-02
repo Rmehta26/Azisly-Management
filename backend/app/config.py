@@ -58,6 +58,35 @@ class Settings(BaseSettings):
     whatsapp_app_secret: str = ""
     whatsapp_verify_token: str = ""
 
+    # TEST MODE LOCK. While false (the default), NOTHING leaves this server: emails and WhatsApp messages are
+    # recorded in the test outbox only, even if EMAIL_MODE=smtp / WHATSAPP_MODE=production and credentials are set.
+    # Set ALLOW_REAL_SENDING=true deliberately when going live.
+    allow_real_sending: bool = False
+    # While the lock is on, emails are really delivered ONLY to these addresses (comma separated), e.g. your own
+    # test inboxes. Every other recipient (real students, other staff) is never contacted: the message is kept in
+    # the Test Outbox only. Requires EMAIL_MODE=smtp + SMTP settings (incl. password).
+    test_allowed_recipients: str = ""
+
+    @property
+    def test_allowlist(self) -> set[str]:
+        return {a.strip().lower() for a in self.test_allowed_recipients.split(",") if a.strip()}
+
+    @property
+    def smtp_ready(self) -> bool:
+        return bool(self.smtp_host) and (not self.smtp_username or bool(self.smtp_password))
+
+    @property
+    def effective_email_mode(self) -> str:
+        """smtp (live) | test_allowlist (real send only to allowed test inboxes) | simulation (nothing leaves)."""
+        if self.allow_real_sending:
+            return self.email_mode
+        if self.test_allowlist and self.email_mode == "smtp" and self.smtp_ready:
+            return "test_allowlist"
+        return "simulation"
+
+    @property
+    def effective_whatsapp_mode(self) -> str:
+        return self.whatsapp_mode if self.allow_real_sending else "simulation"
 
     @property
     def is_sqlite(self) -> bool:

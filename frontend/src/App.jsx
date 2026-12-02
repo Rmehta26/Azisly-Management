@@ -17,6 +17,7 @@ import Analytics from './pages/Analytics'
 import Integrations from './pages/Integrations'
 import Settings from './pages/Settings'
 import Outreach from './pages/Outreach'
+import Outbox from './pages/Outbox'
 
 const AuthCtx = createContext(null)
 export const useAuth = () => useContext(AuthCtx)
@@ -38,8 +39,23 @@ const NAV = [
   { to: '/follow-ups', label: 'Follow-up Management', roles: ['admin', 'manager', 'employee'] },
   { to: '/analytics', label: 'Analytics & Reports', roles: ['admin', 'manager'] },
   { to: '/integrations', label: 'Integrations', roles: ['admin', 'manager'] },
+  { to: '/outbox', label: 'Test Outbox', roles: ['admin', 'manager'] },
   { to: '/settings', label: 'Settings', roles: ['admin', 'manager', 'employee'] },
 ]
+
+function TestModeBanner() {
+  const { sending, user } = useAuth()
+  if (!sending?.test_mode) return null
+  const live = sending.email_mode === 'test_allowlist'
+  return (
+    <div className="bg-violet-700 px-4 py-1.5 text-center text-xs font-medium text-white">
+      TEST MODE · {live
+        ? <>emails are delivered only to {sending.allowed_test_recipients.join(' and ')}; nobody else is contacted</>
+        : <>no emails or WhatsApp messages leave this computer</>}
+      {user.role !== 'employee' && <> · <NavLink to="/outbox" className="underline">see Test Outbox</NavLink></>}
+    </div>
+  )
+}
 
 function Layout({ children }) {
   const { user, tenant, logout } = useAuth()
@@ -62,6 +78,7 @@ function Layout({ children }) {
         </nav>
       </aside>
       <div className="min-w-0 flex-1">
+        <TestModeBanner />
         <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-2">
           <button className="btn-secondary md:hidden" onClick={() => setOpen(!open)}>Menu</button>
           <div className="text-sm text-slate-600">
@@ -96,7 +113,8 @@ export default function App() {
     login: async (email, password) => {
       const d = await api('/auth/login', { method: 'POST', body: { email, password } })
       setToken(d.access_token)
-      setAuth({ user: d.user, tenant: d.tenant, ready: true })
+      const me = await api('/auth/me').catch(() => null)  // includes test-mode / sending status
+      setAuth({ user: d.user, tenant: d.tenant, sending: me?.sending, ready: true })
       navigate('/')
     },
     logout: () => { setToken(null); setAuth({ user: null, tenant: null, ready: true }); navigate('/login') },
@@ -108,6 +126,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={auth.user ? <Navigate to="/" /> : <Login />} />
         <Route path="/" element={<Protected><Dashboard /></Protected>} />
+        <Route path="/outbox" element={<Protected roles={M}><Outbox /></Protected>} />
         <Route path="/outreach" element={<Protected roles={M}><Outreach /></Protected>} />
         <Route path="/students" element={<Protected roles={M}><Students /></Protected>} />
         <Route path="/imports" element={<Protected roles={M}><Imports /></Protected>} />

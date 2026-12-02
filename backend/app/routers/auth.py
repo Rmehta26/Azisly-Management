@@ -78,7 +78,12 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
 @router.get("/me")
 def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     t = db.get(Tenant, user.tenant_id)
-    return {"user": ser.user(user), "tenant": {"id": t.id, "name": t.name, "slug": t.slug}}
+    s = get_settings()
+    mode = s.effective_email_mode
+    return {"user": ser.user(user), "tenant": {"id": t.id, "name": t.name, "slug": t.slug},
+            "sending": {"test_mode": not s.allow_real_sending, "email_mode": mode,
+                        "whatsapp_mode": s.effective_whatsapp_mode,
+                        "allowed_test_recipients": sorted(s.test_allowlist) if mode == "test_allowlist" else []}}
 
 
 @router.post("/change-password")

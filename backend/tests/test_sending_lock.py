@@ -1,0 +1,117 @@
+"""The test-mode lock: nothing reaches real recipients unless ALLOW_REAL_SENDING=true. While locked, only the
+allow-listed test inboxes ever receive mail."""
+import smtplib
+
+import pytest
+
+from app.config import get_settings
+from app.services import whatsapp
+from app.services.email_provider import Attachment, send_email
+
+
+class FakeSMTP:
+    sent: list = []
+
+    def __init__(self, host, port, timeout=30):
+        self.host = host
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def ehlo(self):
+        pass
+
+    def starttls(self):
+        pass
+
+    def login(self, u, p):
+        pass
+
+    def send_message(self, msg):
+        FakeSMTP.sent.append(msg)
+        return {}
+
+
+@pytest.fixture
+def smtp_configured(monkeypatch):
+    s = get_settings()
+    FakeSMTP.sent = []
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    monkeypatch.setattr(s, "email_mode", "smtp")
+    monkeypatch.setattr(s, "smtp_host", "smtp.example.test")
+    monkeypatch.setattr(s, "smtp_username", "admin@example.org")
+    monkeypatch.setattr(s, "smtp_password", "app-password")
+    monkeypatch.setattr(s, "allow_real_sending", False)
+    monkeypatch.setattr(s, "test_allowed_recipients", "")
+    return s
+
+
+def test_lock_blocks_smtp_without_allowlist(smtp_configured):
+    r = send_email("student@example.com", "Hello", "Body")
+    assert r.status == "simulated" and r.mode == "simulation"
+    assert FakeSMTP.sent == []  # nothing left the server
+
+
+def test_allowlist_only_reaches_test_inboxes(smtp_configured, monkeypatch):
+    monkeypatch.setattr(smtp_configured, "test_allowed_recipients", "Owner@Example.org, tester.student@example.net")
+    # real student / other staff: never contacted
+    r1 = send_email("realstudent@gmail.com", "BDM", "Hi", tenant_id=1)
+    r2 = send_email("yatin@azizly.ai", "New Leads Assigned", "Hi", tenant_id=1)
+    assert r1.status == r2.status == "simulated" and FakeSMTP.sent == []
+    # allow-listed test inboxes: really delivered (case-insensitive), attachments intact, no internal headers
+    r3 = send_email("owner@example.org", "New Leads Assigned to You – BDM – Azizly", "Hello",
+                    attachments=[Attachment("Rashmi_BDM_Leads.xlsx", b"xlsx")], tenant_id=1)
+    r4 = send_email("tester.student@example.net", "BDM", "Hi student", tenant_id=1)
+    assert r3.status == r4.status == "sent" and r3.mode == "test_allowlist"
+    assert [m["To"] for m in FakeSMTP.sent] == ["owner@example.org", "tester.student@example.net"]
+    assert [a.get_filename() for a in FakeSMTP.sent[0].iter_attachments()] == ["Rashmi_BDM_Leads.xlsx"]
+    assert all(m["X-Azizly-Tenant"] is None and m["X-Azizly-Test-Delivered"] is None for m in FakeSMTP.sent)
+
+
+def test_allowlist_needs_password(smtp_configured, monkeypatch):
+    monkeypatch.setattr(smtp_configured, "test_allowed_recipients", "owner@example.org")
+    monkeypatch.setattr(smtp_configured, "smtp_password", "")
+    assert smtp_configured.effective_email_mode == "simulation"
+    assert send_email("owner@example.org", "x", "y").status == "simulated" and FakeSMTP.sent == []
+
+
+def test_live_only_when_lock_released(smtp_configured, monkeypatch):
+    monkeypatch.setattr(smtp_configured, "allow_real_sending", True)
+    r = send_email("student@example.com", "Hello", "Body")
+    assert r.status == "sent" and FakeSMTP.sent[0]["To"] == "student@example.com"
+
+
+def test_whatsapp_locked(monkeypatch):
+    s = get_settings()
+    monkeypatch.setattr(s, "whatsapp_mode", "production")
+    monkeypatch.setattr(s, "whatsapp_access_token", "x")
+    monkeypatch.setattr(s, "whatsapp_phone_number_id", "1")
+    monkeypatch.setattr(s, "allow_real_sending", False)
+    called = []
+    monkeypatch.setattr(whatsapp.httpx, "post", lambda *a, **k: called.append(1))
+    r = whatsapp.send_template("+919876543210", "course_intro", "en", ["A", "B"])
+    assert r.status == "simulated" and not called
+
+
+def test_outbox_api(client, admin, employees):
+    from .conftest import EMP_PASS, login
+    items = client.get("/api/outbox", headers=admin).json()["items"]
+    notif = next(i for i in items if i["kind"] == "Lead assignment notification")
+    assert notif["attachments"] and notif["attachments"][0].endswith("_Leads.xlsx") and notif["delivered"] is False
+    full = client.get(f"/api/outbox/{notif['id']}", headers=admin).json()
+    assert "New leads have been assigned to you" in full["body"]
+    att = client.get(f"/api/outbox/{notif['id']}/attachments/0", headers=admin)
+    assert att.status_code == 200 and att.content[:2] == b"PK"  # xlsx (zip)
+    assert client.get("/api/outbox/..%2F..%2Fapp.db", headers=admin).status_code == 404
+    # The web-page fallback must never serve files outside the frontend build (e.g. backend/.env)
+    for p in ("/..%2Fbackend%2F.env", "/%2E%2E/backend/.env", "/..%5Cbackend%5C.env", "/%2E%2E%2F%2E%2E%2Fbackend/.env"):
+        r = client.get(p)
+        assert "SECRET_KEY" not in r.text and "DATABASE_URL" not in r.text, p
+    assert client.get("/api/outbox/" + "0" * 32 + ".eml", headers=admin).status_code == 404
+    emp = login(client, "yatin@azizly.ai", EMP_PASS)  # sales staff can't read everyone's lead lists
+    assert client.get("/api/outbox", headers=emp).status_code == 403
+    me = client.get("/api/auth/me", headers=admin).json()
+    assert me["sending"]["test_mode"] is True and me["sending"]["email_mode"] == "simulation"

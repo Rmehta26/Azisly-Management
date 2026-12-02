@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -10,7 +10,7 @@ from .config import BASE_DIR, get_settings
 from .db import SessionLocal
 from .routers import (
     analytics, assignments, auth, campaigns, courses, employees, followups, imports, integrations, jobs, leads,
-    outreach, students,
+    outbox, outreach, students,
 )
 from .seed import init_db, seed
 
@@ -37,13 +37,14 @@ app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.co
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 for r in (auth, students, imports, courses, leads, employees, assignments, campaigns, followups, jobs,
-          integrations, analytics, outreach):
+          integrations, analytics, outreach, outbox):
     app.include_router(r.router)
 
 
 @app.get("/api/health", tags=["health"])
 def health():
-    return {"status": "ok", "email_mode": settings.email_mode, "whatsapp_mode": settings.whatsapp_mode,
+    return {"status": "ok", "test_mode": not settings.allow_real_sending,
+            "email_mode": settings.effective_email_mode, "whatsapp_mode": settings.effective_whatsapp_mode,
             "background": f"celery ({settings.broker_url.split(':', 1)[0]})" if settings.broker_url else "in-process (eager)"}
 
 
@@ -54,9 +55,15 @@ if not _dist.exists():
 if _dist.exists():
     app.mount("/assets", StaticFiles(directory=_dist / "assets"), name="assets")
 
+    _dist_root = _dist.resolve()
+
     @app.get("/{full_path:path}", include_in_schema=False)
     def spa(full_path: str):
-        f = _dist / full_path
-        if full_path and f.is_file():
-            return FileResponse(f)
-        return FileResponse(_dist / "index.html")
+        if full_path.startswith("api/"):
+            raise HTTPException(404, "Not found")  # unknown API routes must not fall back to the web page
+        if full_path:
+            f = (_dist_root / full_path).resolve()
+            # Only serve real files INSIDE the frontend build (blocks ../ path traversal to .env, databases...)
+            if f.is_relative_to(_dist_root) and f.is_file():
+                return FileResponse(f)
+        return FileResponse(_dist_root / "index.html")

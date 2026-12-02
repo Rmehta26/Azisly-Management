@@ -55,38 +55,63 @@ def build_message(to: str, subject: str, body: str, attachments: list[Attachment
 
 
 def send_email(to: str, subject: str, body: str, attachments: list[Attachment] | None = None,
-               html: str | None = None, headers: dict | None = None) -> SendResult:
+               html: str | None = None, headers: dict | None = None, tenant_id: int | None = None) -> SendResult:
     s = get_settings()
     msg = build_message(to, subject, body, attachments, html, headers)
-    mode = (s.email_mode or "simulation").lower()
+    mode = (s.effective_email_mode or "simulation").lower()  # never "smtp" while the test-mode lock is on
     if mode == "simulation":
-        outbox = Path(s.storage_dir) / "outbox"
-        outbox.mkdir(parents=True, exist_ok=True)
-        path = outbox / f"{uuid.uuid4().hex}.eml"
-        path.write_bytes(bytes(msg))
+        path = _write_outbox(msg, tenant_id)
         return SendResult(status="simulated", message_id=f"sim:{path.name}", mode="simulation")
+    if mode == "test_allowlist":
+        # Test lock: really deliver only to allowed test inboxes; everyone else is never contacted.
+        if (to or "").strip().lower() in s.test_allowlist:
+            _write_outbox(msg, tenant_id, extra={"X-Azizly-Test-Delivered": "yes"})
+            del msg["X-Azizly-Tenant"], msg["X-Azizly-Test-Delivered"]  # internal markers stay internal
+            res = _smtp_send(msg)
+            res.mode = "test_allowlist"
+            return res
+        path = _write_outbox(msg, tenant_id)
+        return SendResult(status="simulated", message_id=f"sim:{path.name}", mode="test_allowlist")
     if mode == "smtp":
         if not s.smtp_host:
             return SendResult(status="failed", error="SMTP is not configured (SMTP_HOST missing)", mode="smtp")
-        try:
-            with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=30) as smtp:
-                smtp.ehlo()
-                if s.smtp_use_tls:
-                    smtp.starttls()
-                    smtp.ehlo()
-                if s.smtp_username:
-                    smtp.login(s.smtp_username, s.smtp_password)
-                refused = smtp.send_message(msg)
-            if refused:
-                return SendResult(status="failed", error=f"Recipients refused: {refused}", mode="smtp")
-            return SendResult(status="sent", message_id=msg["Message-ID"], mode="smtp")
-        except smtplib.SMTPResponseException as exc:
-            transient = 400 <= exc.smtp_code < 500
-            return SendResult(status="failed", error=f"SMTP {exc.smtp_code}: {exc.smtp_error!r}",
-                              transient=transient, mode="smtp")
-        except (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError, socket.timeout,
-                ConnectionError, OSError) as exc:
-            return SendResult(status="failed", error=f"Connection error: {exc}", transient=True, mode="smtp")
-        except smtplib.SMTPException as exc:
-            return SendResult(status="failed", error=str(exc), mode="smtp")
+        return _smtp_send(msg)
     return SendResult(status="failed", error=f"Unknown EMAIL_MODE '{mode}'", mode=mode)
+
+
+def _write_outbox(msg: EmailMessage, tenant_id: int | None, extra: dict | None = None) -> Path:
+    s = get_settings()
+    if tenant_id is not None:  # internal marker so the Test Outbox only shows a company its own messages
+        msg["X-Azizly-Tenant"] = str(tenant_id)
+    for k, v in (extra or {}).items():
+        msg[k] = v
+    outbox = Path(s.storage_dir) / "outbox"
+    outbox.mkdir(parents=True, exist_ok=True)
+    path = outbox / f"{uuid.uuid4().hex}.eml"
+    path.write_bytes(bytes(msg))
+    return path
+
+
+def _smtp_send(msg: EmailMessage) -> SendResult:
+    s = get_settings()
+    try:
+        with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=30) as smtp:
+            smtp.ehlo()
+            if s.smtp_use_tls:
+                smtp.starttls()
+                smtp.ehlo()
+            if s.smtp_username:
+                smtp.login(s.smtp_username, s.smtp_password)
+            refused = smtp.send_message(msg)
+        if refused:
+            return SendResult(status="failed", error=f"Recipients refused: {refused}", mode="smtp")
+        return SendResult(status="sent", message_id=msg["Message-ID"], mode="smtp")
+    except smtplib.SMTPResponseException as exc:
+        transient = 400 <= exc.smtp_code < 500
+        return SendResult(status="failed", error=f"SMTP {exc.smtp_code}: {exc.smtp_error!r}",
+                          transient=transient, mode="smtp")
+    except (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError, socket.timeout,
+            ConnectionError, OSError) as exc:
+        return SendResult(status="failed", error=f"Connection error: {exc}", transient=True, mode="smtp")
+    except smtplib.SMTPException as exc:
+        return SendResult(status="failed", error=str(exc), mode="smtp")

@@ -109,7 +109,7 @@ def run_rule(db: Session, rule: FollowUpRule, now: datetime | None = None) -> di
             body = render(rule.email_body, ctx)
             if "unsubscribe" not in body.lower():
                 body += f"\n\n---\nUnsubscribe: {ctx['unsubscribe_link']}"
-            res = send_email(st.email, render(rule.email_subject, ctx), body,
+            res = send_email(st.email, render(rule.email_subject, ctx), body, tenant_id=rule.tenant_id,
                              headers={"List-Unsubscribe": f"<{ctx['unsubscribe_link']}>"})
             fu.channel = "email"
             fu.status = "done" if res.status in ("sent", "simulated") else "pending"

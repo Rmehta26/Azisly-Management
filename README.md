@@ -111,7 +111,19 @@ Services: `db` (PostgreSQL 16), `redis`, `api` (FastAPI + built frontend on :800
 Server, Azure Cache for Redis, Azure Files storage, and Container Apps (api, worker, beat). It needs the Azure CLI
 and `az login`. Review the SKUs and cost before running.
 
-## 4. Going live with email and WhatsApp
+## 4. Test mode (default) and going live
+
+`ALLOW_REAL_SENDING=false` (the default) is a hard lock: no email or WhatsApp message reaches a real student or
+staff member, whatever else is configured. A banner on every page shows it, and the **Test Outbox** page lists
+every message the platform would have sent, with attachments. To test with real inboxes, list them in
+`TEST_ALLOWED_RECIPIENTS` and configure SMTP. Only those addresses then receive mail; everyone else stays in the
+outbox. Setting `ALLOW_REAL_SENDING=true` is the deliberate go-live switch.
+
+Gmail / Google Workspace sender: `EMAIL_MODE=smtp`, `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`,
+`SMTP_USERNAME`/`EMAIL_FROM_ADDRESS` = the sending account, `SMTP_PASSWORD` = a Google **App Password** (Google
+Account → Security → 2-Step Verification → App passwords), never the normal account password.
+
+### Live email and WhatsApp
 
 | Integration | Simulation (default) | Production |
 |---|---|---|

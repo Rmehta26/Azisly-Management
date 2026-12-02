@@ -41,7 +41,7 @@ def template_payload(to: str, template: str, language: str, params: list[str]) -
 
 def send_template(to: str, template: str, language: str = "en", params: list[str] | None = None) -> WAResult:
     s = get_settings()
-    if s.whatsapp_mode != "production":
+    if s.effective_whatsapp_mode != "production":  # forced to simulation while the test-mode lock is on
         return WAResult(status="simulated", message_id=f"sim:wamid.{uuid.uuid4().hex}", mode="simulation")
     if not (s.whatsapp_access_token and s.whatsapp_phone_number_id):
         return WAResult(status="failed", error="WhatsApp Cloud API credentials are not configured", mode="production")

@@ -237,7 +237,7 @@ def send_message(lead_id: int, body: MessageIn, user: User = Depends(get_current
             raise HTTPException(400, "Student has no valid email or has opted out")
         if not (body.subject and body.body):
             raise HTTPException(400, "Subject and body are required")
-        res = send_email(st.email, body.subject, body.body)
+        res = send_email(st.email, body.subject, body.body, tenant_id=lead.tenant_id)
         status, err = res.status, res.error
         content = body.body
     elif body.channel == "whatsapp":

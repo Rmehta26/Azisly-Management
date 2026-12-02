@@ -31,10 +31,12 @@ def integrations(user: User = Depends(require_manager), db: Session = Depends(ge
     s = get_settings()
     rows = {i.kind: i for i in db.scalars(select(Integration).where(Integration.tenant_id == user.tenant_id))}
     return {
-        "email": {"mode": s.email_mode, "configured": s.email_mode == "simulation" or bool(s.smtp_host),
+        "test_mode": not s.allow_real_sending,
+        "email": {"mode": s.effective_email_mode, "configured_mode": s.email_mode,
+                  "configured": s.email_mode == "simulation" or bool(s.smtp_host),
                   "from_address": s.email_from_address, "smtp_host": s.smtp_host or None,
-                  "note": "Simulation writes messages to storage/outbox and never reports them as delivered."},
-        "whatsapp": {"mode": s.whatsapp_mode,
+                  "note": "Simulation writes messages to the Test Outbox and never reports them as delivered."},
+        "whatsapp": {"mode": s.effective_whatsapp_mode, "configured_mode": s.whatsapp_mode,
                      "configured": bool(s.whatsapp_access_token and s.whatsapp_phone_number_id),
                      "webhook_url": "/api/webhooks/whatsapp", "verify_token_set": bool(s.whatsapp_verify_token)},
         "mergo": {"mode": "google_sheet",

@@ -143,6 +143,6 @@ def test_email(body: TestMailIn, user: User = Depends(require_manager), db: Sess
     res["mergo_subject"] = camp.to_mergo_template(body.subject)
     res["mergo_body"] = camp.to_mergo_template(body.body)
     if body.send:
-        r = send_email(user.email, "[TEST] " + res["subject"], res["body"])
+        r = send_email(user.email, "[TEST] " + res["subject"], res["body"], tenant_id=user.tenant_id)
         res["sent_to"], res["status"] = user.email, r.status
     return res

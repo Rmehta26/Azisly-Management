@@ -187,3 +187,11 @@ Roles: **admin** (everything), **manager** (students, leads, assignment, campaig
 | GET | `/api/students/{student_id}` | Get Student |
 | PATCH | `/api/students/{student_id}` | Update Student |
 | POST | `/api/students/{student_id}/erase` | DPDP right to erasure. Irreversible: removes the student's personal data everywhere, keeps anonymous stats. |
+
+## Test Outbox
+
+| Method | Path | Summary |
+|---|---|---|
+| GET | `/api/outbox` | List Outbox |
+| GET | `/api/outbox/{mid}` | Get Message |
+| GET | `/api/outbox/{mid}/attachments/{index}` | Get Attachment |
