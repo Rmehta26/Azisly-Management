@@ -295,10 +295,15 @@ def _send_one(db: Session, c: Campaign, r: CampaignRecipient, course, job, today
         subject, body = render(c.subject, ctx), render(c.body, ctx)
         if "unsubscribe" not in body.lower():
             body += f"\n\n---\nTo stop receiving these emails, unsubscribe: {ctx['unsubscribe_link']}"
-        res = send_email(st.email, subject, body, tenant_id=c.tenant_id,
-                         headers={"List-Unsubscribe": f"<{ctx['unsubscribe_link']}>",
-                                  "X-Azisly-Campaign-Id": str(c.id), "X-Azisly-Recipient-Id": str(r.id)})
-        status, msg_id, error = res.status, res.message_id, res.error
+        # tracked email (unique tracking id; opens/clicks/replies/bounces recorded against the student)
+        from .email_tracking import EmailError, tracked_send
+        lead = db.get(CourseLead, r.lead_id) if r.lead_id else None
+        try:
+            m = tracked_send(db, student=st, subject=subject, body=body, lead=lead, course_id=c.course_id,
+                             campaign_id=c.id, user_id=c.created_by, log=False)
+            status, msg_id, error = m.send_status, m.rfc_message_id, m.error
+        except EmailError as e:
+            status, msg_id, error = "failed", None, str(e)
         log_content = f"{subject}\n\n{body}"
     else:
         params = [render(p, ctx) for p in (c.whatsapp_params or [])]

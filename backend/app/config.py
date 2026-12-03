@@ -81,12 +81,35 @@ class Settings(BaseSettings):
 
     @property
     def effective_email_mode(self) -> str:
-        """smtp (live) | test_allowlist (real send only to allowed test inboxes) | simulation (nothing leaves)."""
+        """smtp / gmail (live) | test_allowlist (real send only to allowed test inboxes) | simulation (nothing
+        leaves). With EMAIL_MODE=gmail, real mail goes out through the connected Gmail account (Gmail API)."""
         if self.allow_real_sending:
             return self.email_mode
-        if self.test_allowlist and self.email_mode == "smtp" and self.smtp_ready:
+        if self.test_allowlist and ((self.email_mode == "smtp" and self.smtp_ready) or self.email_mode == "gmail"):
             return "test_allowlist"
         return "simulation"
+
+    # Gmail API (OAuth 2.0) - company mailbox used to send, and to detect replies and bounces.
+    gmail_client_id: str = ""
+    gmail_client_secret: str = ""
+    gmail_redirect_uri: str = "http://localhost:8000/api/gmail/oauth/callback"
+    # Pub/Sub: Gmail publishes mailbox changes to this topic (projects/<project>/topics/<topic>).
+    gmail_pubsub_topic: str = ""
+    # Pull subscription the CRM polls (works without a public address): projects/<project>/subscriptions/<sub>
+    gmail_pubsub_subscription: str = ""
+    # Shared secret for the push endpoint (/api/gmail/push?token=...) when the CRM has a public HTTPS address
+    gmail_push_token: str = ""
+    gmail_sync_minutes: int = 15  # reconcile the mailbox history (missed replies / bounces)
+    # Key for encrypting the Gmail refresh token (Fernet). Falls back to one derived from SECRET_KEY.
+    token_encryption_key: str = ""
+    # Address students' mail apps reach for the open pixel and tracked links. Must be public for real students
+    # (opens are never detected on localhost because Gmail loads images through Google's servers).
+    tracking_base_url: str = "http://localhost:8000"
+    daily_report_hour: int = 9  # India time; daily email activity report to admins / managers
+
+    @property
+    def gmail_configured(self) -> bool:
+        return bool(self.gmail_client_id and self.gmail_client_secret)
 
     @property
     def effective_whatsapp_mode(self) -> str:

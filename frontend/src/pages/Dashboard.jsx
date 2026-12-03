@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, STATUS_LABELS } from '../api'
 import { useAuth } from '../App'
+import { EmailTrackingSection } from '../components/EmailTracking'
 import { ErrorBox, Stat, useAsync } from '../components/ui'
 
 // Personal lead tiles: used for a sales employee's dashboard and the "My leads" section of selling admins.
@@ -78,6 +79,7 @@ export default function Dashboard() {
         </div>
       )}
       {!isEmp && data.mine && <MyLeadsSection mine={data.mine} />}
+      <EmailTrackingSection />
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="card">
           <h2 className="h2 mb-3">Course-wise leads</h2>

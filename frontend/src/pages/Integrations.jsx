@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, fmtDate } from '../api'
 import { ErrorBox, Notice, useAsync } from '../components/ui'
+import { GmailCard } from '../components/EmailTracking'
 
 export default function Integrations() {
   const s = useAsync(() => api('/integrations'), [])
@@ -43,6 +44,7 @@ export default function Integrations() {
           </div>
         </div>
       )}
+      <GmailCard />
       <form onSubmit={importMergo} className="card space-y-2">
         <h2 className="h2">Import Mergo results</h2>
         <p className="text-xs text-slate-500">Easiest: link the sheet once in Course Outreach → Past outreach → <b>Mergo sheet &amp; team</b> and the CRM reads it by itself every few minutes. Or by hand: in Google Sheets, open your Mergo campaign sheet and use File → Download → Microsoft Excel (.xlsx) or CSV, then import it here.

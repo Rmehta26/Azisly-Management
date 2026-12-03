@@ -9,8 +9,8 @@ from fastapi.staticfiles import StaticFiles
 from .config import BASE_DIR, get_settings
 from .db import SessionLocal
 from .routers import (
-    analytics, assignments, auth, campaigns, courses, employees, followups, imports, integrations, jobs, leads,
-    outbox, outreach, students,
+    analytics, assignments, auth, campaigns, courses, email_tracking, employees, followups, imports, integrations,
+    jobs, leads, outbox, outreach, students,
 )
 from .seed import init_db, seed
 
@@ -25,7 +25,10 @@ async def lifespan(app: FastAPI):
         seed(db)
     from .services.mergo_sheets import start_background_sync
     stop_sync = start_background_sync()  # reads linked Mergo sheets every few minutes
+    from .services import email_jobs
+    stop_mail = email_jobs.start()  # Gmail replies/bounces, watch renewal, 9 AM daily report
     yield
+    stop_mail.set()
     if stop_sync:
         stop_sync.set()
 
@@ -51,7 +54,7 @@ async def clear_outdated_app_cache(request, call_next):
 
 
 for r in (auth, students, imports, courses, leads, employees, assignments, campaigns, followups, jobs,
-          integrations, analytics, outreach, outbox):
+          integrations, analytics, outreach, outbox, email_tracking):
     app.include_router(r.router)
 
 

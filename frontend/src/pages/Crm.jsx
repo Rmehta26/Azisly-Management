@@ -4,6 +4,7 @@ import { api, fmtDate } from '../api'
 import { useAuth } from '../App'
 import { Badge, ErrorBox, Field, Modal, Notice, useAsync } from '../components/ui'
 import { LeadModal } from './Leads'
+import { EmailActivity } from '../components/EmailTracking'
 
 export default function Crm() {
   const { studentId } = useParams()
@@ -157,6 +158,7 @@ function Profile({ id }) {
         </table>
         {!s.leads.length && <p className="text-sm text-slate-500">No course leads{user.role === 'employee' ? ' assigned to you' : ''}.</p>}
       </div>
+      <EmailActivity student={s} onChange={st.reload} />
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="card lg:col-span-2">
           <h2 className="h2 mb-2">Communication history</h2>

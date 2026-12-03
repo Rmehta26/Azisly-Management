@@ -15,8 +15,7 @@ from ..models import (
     LeadStatusHistory, Student, User,
 )
 from ..security import audit, get_current_user, require_manager
-from ..services import whatsapp
-from ..services.email_provider import send_email
+from ..services import email_tracking, whatsapp
 from ..services.excel_export import leads_workbook, safe_filename
 from ..services.leads import change_status, create_leads_for_students
 from ..services.segmentation import build_condition, student_query
@@ -261,9 +260,19 @@ def send_message(lead_id: int, body: MessageIn, user: User = Depends(get_current
             raise HTTPException(400, "Student has no valid email or has opted out")
         if not (body.subject and body.body):
             raise HTTPException(400, "Subject and body are required")
-        res = send_email(st.email, body.subject, body.body, tenant_id=lead.tenant_id)
-        status, err = res.status, res.error
-        content = body.body
+        # tracked email: unique tracking id, Gmail ids, open/click/reply/bounce history on the student
+        try:
+            m = email_tracking.tracked_send(db, student=st, subject=body.subject, body=body.body, user_id=user.id,
+                                            employee_id=user.employee_id, lead=lead)
+        except email_tracking.EmailError as e:
+            raise HTTPException(400, str(e))
+        status, err = m.send_status, m.error
+        if status in ("sent", "simulated"):
+            lead.last_contacted_at = datetime.now(timezone.utc)
+            if lead.status in ("new", "not_contacted"):
+                change_status(db, lead, "contacted", user.id, note="email sent")
+        db.commit()
+        return {"status": status, "error": err, "simulated": status == "simulated", "email_id": m.id}
     elif body.channel == "whatsapp":
         if not (st.mobile and st.mobile_valid and st.whatsapp_opt_in):
             raise HTTPException(400, "Student has no WhatsApp opt-in or valid number")

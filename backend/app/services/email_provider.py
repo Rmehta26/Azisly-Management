@@ -27,11 +27,14 @@ class Attachment:
 
 @dataclass
 class SendResult:
-    status: str  # sent | simulated | failed
+    status: str  # sent | simulated | failed   ("sent" = accepted by the mail server, NOT proof of delivery)
     message_id: str | None = None
     error: str | None = None
     transient: bool = False  # True -> worth retrying
     mode: str = "simulation"
+    provider: str = "outbox"  # gmail | smtp | outbox
+    gmail_message_id: str | None = None
+    gmail_thread_id: str | None = None
 
 
 def build_message(to: str, subject: str, body: str, attachments: list[Attachment] | None = None,
@@ -42,8 +45,9 @@ def build_message(to: str, subject: str, body: str, attachments: list[Attachment
     msg["To"] = to
     msg["Subject"] = subject
     domain = s.email_from_address.split("@")[-1] or "azisly.local"
-    msg["Message-ID"] = make_msgid(domain=domain)
-    for k, v in (headers or {}).items():
+    headers = dict(headers or {})
+    msg["Message-ID"] = headers.pop("Message-ID", None) or make_msgid(domain=domain)
+    for k, v in headers.items():
         msg[k] = v
     msg.set_content(body)
     if html:
@@ -67,7 +71,7 @@ def send_email(to: str, subject: str, body: str, attachments: list[Attachment] |
         if (to or "").strip().lower() in s.test_allowlist:
             _write_outbox(msg, tenant_id, extra={"X-Azisly-Test-Delivered": "yes"})
             del msg["X-Azisly-Tenant"], msg["X-Azisly-Test-Delivered"]  # internal markers stay internal
-            res = _smtp_send(msg)
+            res = _deliver(msg, tenant_id)
             res.mode = "test_allowlist"
             return res
         path = _write_outbox(msg, tenant_id)
@@ -76,7 +80,38 @@ def send_email(to: str, subject: str, body: str, attachments: list[Attachment] |
         if not s.smtp_host:
             return SendResult(status="failed", error="SMTP is not configured (SMTP_HOST missing)", mode="smtp")
         return _smtp_send(msg)
+    if mode == "gmail":
+        return _gmail_send(msg, tenant_id)
     return SendResult(status="failed", error=f"Unknown EMAIL_MODE '{mode}'", mode=mode)
+
+
+def _deliver(msg: EmailMessage, tenant_id: int | None) -> SendResult:
+    return _gmail_send(msg, tenant_id) if get_settings().email_mode == "gmail" else _smtp_send(msg)
+
+
+def _gmail_send(msg: EmailMessage, tenant_id: int | None) -> SendResult:
+    """Send through the connected company Gmail account (Gmail API). Keeps Gmail's message + thread ids."""
+    from ..db import SessionLocal
+    from . import gmail
+    with SessionLocal() as db:
+        conn = gmail.connection(db, tenant_id) if tenant_id is not None else None
+        if conn is None:
+            return SendResult(status="failed", error="Gmail is not connected (Settings → Integrations)",
+                              mode="gmail", provider="gmail")
+        if (msg.get("From") or "").lower().find(conn.email) < 0:  # Gmail sends as the connected account
+            del msg["From"]
+            msg["From"] = formataddr((get_settings().email_from_name, conn.email))
+        try:
+            res = gmail.send_raw(db, conn, bytes(msg))
+        except gmail.GmailError as e:
+            text = str(e)
+            return SendResult(status="failed", error=text, mode="gmail", provider="gmail",
+                              transient=any(c in text for c in ("429", " 500", " 502", " 503")))
+        except Exception as e:  # network problems
+            return SendResult(status="failed", error=f"Connection error: {e}", transient=True, mode="gmail",
+                              provider="gmail")
+    return SendResult(status="sent", message_id=msg["Message-ID"], mode="gmail", provider="gmail",
+                      gmail_message_id=res.get("id"), gmail_thread_id=res.get("threadId"))
 
 
 def _write_outbox(msg: EmailMessage, tenant_id: int | None, extra: dict | None = None) -> Path:
@@ -104,8 +139,8 @@ def _smtp_send(msg: EmailMessage) -> SendResult:
                 smtp.login(s.smtp_username, s.smtp_password)
             refused = smtp.send_message(msg)
         if refused:
-            return SendResult(status="failed", error=f"Recipients refused: {refused}", mode="smtp")
-        return SendResult(status="sent", message_id=msg["Message-ID"], mode="smtp")
+            return SendResult(status="failed", error=f"Recipients refused: {refused}", mode="smtp", provider="smtp")
+        return SendResult(status="sent", message_id=msg["Message-ID"], mode="smtp", provider="smtp")
     except smtplib.SMTPResponseException as exc:
         transient = 400 <= exc.smtp_code < 500
         return SendResult(status="failed", error=f"SMTP {exc.smtp_code}: {exc.smtp_error!r}",

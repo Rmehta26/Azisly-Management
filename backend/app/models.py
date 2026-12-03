@@ -351,12 +351,70 @@ class EmailEvent(TenantMixin, Base):
     campaign_id: Mapped[int | None] = mapped_column(ForeignKey("campaigns.id"), nullable=True)
     recipient_id: Mapped[int | None] = mapped_column(ForeignKey("campaign_recipients.id"), nullable=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    event_type: Mapped[str] = mapped_column(String(20))  # sent|delivered|opened|clicked|responded|bounced|unsubscribed
-    source: Mapped[str] = mapped_column(String(20))  # mergo_import | mergo_webhook | provider
+    # sent|failed|simulated|delivered|opened|clicked|responded|bounced|unsubscribed
+    # (opened from a tracking pixel is an ESTIMATE, never a confirmed human open)
+    event_type: Mapped[str] = mapped_column(String(20))
+    # mergo_import | mergo_sheet | crm (sent from this CRM) | pixel | click | gmail (reply/bounce from the mailbox)
+    source: Mapped[str] = mapped_column(String(20))
     external_campaign: Mapped[str | None] = mapped_column(String(255), nullable=True)
     occurred_at: Mapped[datetime] = _ts(default=utcnow)
     dedupe_key: Mapped[str] = mapped_column(String(300))
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    # set for events of an email sent from this CRM (tracked email); NULL for Mergo events
+    email_message_id: Mapped[int | None] = mapped_column(ForeignKey("email_messages.id"), nullable=True, index=True)
+
+
+class EmailMessage(TenantMixin, Base):
+    """One email sent to a student from this CRM (individual, campaign). Carries a unique tracking id used in the
+    Message-ID, the open pixel and the tracked links. Status flags are independent: SENT only means the mail server
+    (Gmail) accepted it - delivery stays UNKNOWN unless a bounce comes back."""
+    __tablename__ = "email_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tracking_id: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("students.id"), index=True)
+    lead_id: Mapped[int | None] = mapped_column(ForeignKey("course_leads.id"), nullable=True, index=True)
+    course_id: Mapped[int | None] = mapped_column(ForeignKey("courses.id"), nullable=True, index=True)
+    employee_id: Mapped[int | None] = mapped_column(ForeignKey("employees.id"), nullable=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    campaign_id: Mapped[int | None] = mapped_column(ForeignKey("campaigns.id"), nullable=True, index=True)
+    to_email: Mapped[str] = mapped_column(String(255))
+    subject: Mapped[str] = mapped_column(String(300))
+    body: Mapped[str] = mapped_column(Text, default="")
+    links: Mapped[list] = mapped_column(JSON, default=list)  # original URLs, by tracked-link index
+    provider: Mapped[str] = mapped_column(String(20), default="outbox")  # gmail | smtp | outbox (test mode)
+    send_status: Mapped[str] = mapped_column(String(20), default="queued")  # sent | simulated | failed
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    rfc_message_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    gmail_message_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    gmail_thread_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    sent_at: Mapped[datetime | None] = _ts(nullable=True)
+    open_count: Mapped[int] = mapped_column(Integer, default=0)
+    first_opened_at: Mapped[datetime | None] = _ts(nullable=True)
+    last_opened_at: Mapped[datetime | None] = _ts(nullable=True)
+    click_count: Mapped[int] = mapped_column(Integer, default=0)
+    first_clicked_at: Mapped[datetime | None] = _ts(nullable=True)
+    last_clicked_at: Mapped[datetime | None] = _ts(nullable=True)
+    reply_count: Mapped[int] = mapped_column(Integer, default=0)
+    replied_at: Mapped[datetime | None] = _ts(nullable=True)
+    bounced_at: Mapped[datetime | None] = _ts(nullable=True)
+    bounce_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = _ts(default=utcnow)
+
+
+class GmailConnection(TenantMixin, Base):
+    """The company Gmail account connected with OAuth 2.0. The refresh token is stored encrypted (Fernet)."""
+    __tablename__ = "gmail_connections"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(255))
+    refresh_token_enc: Mapped[str] = mapped_column(Text)
+    scopes: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="connected")  # connected | error | disconnected
+    history_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # Gmail mailbox sync cursor
+    watch_expires_at: Mapped[datetime | None] = _ts(nullable=True)
+    last_sync_at: Mapped[datetime | None] = _ts(nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    connected_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    connected_at: Mapped[datetime] = _ts(default=utcnow)
 
 
 class WhatsAppEvent(TenantMixin, Base):
