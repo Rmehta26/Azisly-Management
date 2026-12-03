@@ -5,8 +5,10 @@ import { useAuth } from '../App'
 import { Badge, ErrorBox, Field, Modal, MultiSelect, Notice, Pager, useAsync } from '../components/ui'
 
 export default function Leads() {
-  const { user } = useAuth()
+  const { user, salesView } = useAuth()
   const isEmp = user.role === 'employee'
+  // "My sales view" (admin who also sells): always limit to their own leads
+  const mineOnly = salesView ? { assigned_employee_id: [user.employee_id] } : {}
   const courses = useAsync(() => api('/courses'), [])
   const employees = useAsync(() => (isEmp ? Promise.resolve([]) : api('/employees')), [])
   const [params] = useSearchParams()
@@ -19,14 +21,14 @@ export default function Leads() {
   const [page, setPage] = useState(1)
   const [open, setOpen] = useState(null)
   const [upload, setUpload] = useState(false)
-  const list = useAsync(() => api('/leads', { params: { ...applied, unassigned: applied.unassigned || undefined, page, page_size: 50 } }), [applied, page])
+  const list = useAsync(() => api('/leads', { params: { ...applied, ...mineOnly, unassigned: applied.unassigned || undefined, page, page_size: 50 } }), [applied, page, salesView])
   const set = (k) => (v) => setF({ ...f, [k]: v })
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="h1">{isEmp ? 'My Leads' : 'Leads'}</h1>
         <div className="flex flex-wrap gap-2">
-          <button className="btn-secondary" onClick={() => download('/leads/export', { course_id: applied.course_id, status: applied.status })}>Export to Excel</button>
+          <button className="btn-secondary" onClick={() => download('/leads/export', { course_id: applied.course_id, status: applied.status, ...mineOnly })}>Export to Excel</button>
           <button className="btn" onClick={() => setUpload(true)}>Upload updated Excel</button>
           {!isEmp && <Link className="btn-secondary" to="/assignment">Assign / reassign leads</Link>}
         </div>

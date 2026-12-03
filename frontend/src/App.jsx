@@ -51,7 +51,7 @@ function TestModeBanner() {
 }
 
 function Layout({ children }) {
-  const { user, tenant, logout } = useAuth()
+  const { user, tenant, logout, canSwitchView, salesView, switchView } = useAuth()
   const [open, setOpen] = useState(false)
   const items = NAV.filter((n) => n.roles.includes(user.role))
   return (
@@ -75,9 +75,17 @@ function Layout({ children }) {
         <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-2">
           <button className="btn-secondary md:hidden" onClick={() => setOpen(!open)}>Menu</button>
           <div className="text-sm text-slate-600">
-            {user.full_name} <span className="badge ml-1 capitalize">{user.role}</span>
+            {user.full_name} <span className="badge ml-1 capitalize">{salesView ? 'sales view' : user.role}</span>
           </div>
-          <button className="btn-secondary" onClick={logout}>Log out</button>
+          <div className="flex items-center gap-2">
+            {canSwitchView && (
+              <div className="flex overflow-hidden rounded-lg border border-slate-300 text-sm" role="group" aria-label="Switch view">
+                <button onClick={() => switchView(false)} className={`px-3 py-1.5 ${!salesView ? 'bg-brand-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>Admin view</button>
+                <button onClick={() => switchView(true)} className={`px-3 py-1.5 ${salesView ? 'bg-brand-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>My sales view</button>
+              </div>
+            )}
+            <button className="btn-secondary" onClick={logout}>Log out</button>
+          </div>
         </header>
         <main className="p-4 md:p-6">{children}</main>
       </div>
@@ -101,8 +109,28 @@ export default function App() {
     api('/auth/me').then((d) => setAuth({ ...d, ready: true })).catch(() => setAuth({ user: null, tenant: null, ready: true }))
   }, [])
 
+  // Admins/managers who are also on the sales team can switch to the sales employee screens ("My sales view").
+  // In that view the app treats them as an employee (menu, pages, permissions) and pages filter to their own leads.
+  const realUser = auth.user
+  const canSwitch = !!realUser && realUser.role !== 'employee' && !!realUser.employee_id
+  const viewKey = realUser ? `azisly_view_${realUser.id}` : null
+  const [salesView, setSalesView] = useState(false)
+  useEffect(() => {
+    if (!viewKey) return
+    try { setSalesView(localStorage.getItem(viewKey) === 'sales') } catch { /* storage unavailable */ }
+  }, [viewKey])
+  const switchView = (sales) => {
+    setSalesView(sales)
+    try { sales ? localStorage.setItem(viewKey, 'sales') : localStorage.removeItem(viewKey) } catch { /* ignore */ }
+    navigate('/')
+  }
+  const inSalesView = canSwitch && salesView
   const ctx = {
     ...auth,
+    user: realUser ? { ...realUser, role: inSalesView ? 'employee' : realUser.role, realRole: realUser.role } : null,
+    canSwitchView: canSwitch,
+    salesView: inSalesView,
+    switchView,
     login: async (email, password) => {
       const d = await api('/auth/login', { method: 'POST', body: { email, password } })
       setToken(d.access_token)

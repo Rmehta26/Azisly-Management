@@ -5,12 +5,13 @@ import { Badge, ErrorBox, Field, Modal, Notice, useAsync } from '../components/u
 import { LeadModal } from './Leads'
 
 export default function FollowUps() {
-  const { user } = useAuth()
+  const { user, salesView } = useAuth()
   const isMgr = user.role !== 'employee'
+  const mine = salesView ? user.employee_id : undefined  // "My sales view": only my follow-ups
   const [status, setStatus] = useState('pending')
   const [due, setDue] = useState('')
   const [open, setOpen] = useState(null)
-  const list = useAsync(() => api('/follow-ups', { params: { status, due: due || undefined } }), [status, due])
+  const list = useAsync(() => api('/follow-ups', { params: { status, due: due || undefined, employee_id: mine } }), [status, due, mine])
   const mark = async (id, s) => { await api(`/follow-ups/${id}`, { method: 'PATCH', body: { status: s } }); list.reload() }
   return (
     <div className="space-y-4">

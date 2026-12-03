@@ -105,11 +105,12 @@ def lead_ids(course_id: list[int] | None = Query(None), status: list[str] | None
 
 @router.get("/export")
 def export_leads(course_id: list[int] | None = Query(None), status: list[str] | None = Query(None),
+                 assigned_employee_id: list[int] | None = Query(None),
                  user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Export leads to Excel. Employees can export only their own leads, and only if permitted."""
     if user.role == "employee" and not get_tenant_settings(db, user.tenant_id).get("employees_can_export"):
         raise HTTPException(403, "Export is disabled for employees")
-    query = _lead_query(user, course_id, status, None, False, None, None, None, False)
+    query = _lead_query(user, course_id, status, assigned_employee_id, False, None, None, None, False)
     leads = db.scalars(query.options(selectinload(CourseLead.student), selectinload(CourseLead.course),
                                      selectinload(CourseLead.assigned_employee)).order_by(CourseLead.id)).all()
     sheets: OrderedDict = OrderedDict()

@@ -47,10 +47,12 @@ function MyLeadsSection({ mine }) {
 }
 
 export default function Dashboard() {
-  const { user } = useAuth()
-  const { data, error, loading } = useAsync(() => api('/analytics/dashboard'), [])
+  const { user, salesView } = useAuth()
+  const { data: raw, error, loading } = useAsync(() => api('/analytics/dashboard'), [salesView])
   if (loading) return <div className="text-slate-500">Loading…</div>
   if (error) return <ErrorBox error={error} />
+  // "My sales view": show the personal numbers exactly like a sales employee's dashboard
+  const data = salesView && raw.mine ? { scope: 'employee', overview: raw.mine.overview, courses: raw.mine.courses } : raw
   const o = data.overview
   const sb = o.status_breakdown || {}
   const isEmp = data.scope === 'employee'
