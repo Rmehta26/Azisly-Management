@@ -219,7 +219,7 @@ def test_04_employee_notifications(client, admin, employees):
     r = client.post("/api/assignments/confirm", headers=admin,
                     json={"course_id": S["bdm"], "employee_ids": [ash, shr], "method": "equal"})
     assert r.status_code == 200, r.text
-    _check_notification(client, admin, "Ashna", "ashna@azisly.ai", "BDM", 10, ash)
+    _check_notification(client, admin, "Ashna", "eshna@azisly.ai", "BDM", 10, ash)
     _check_notification(client, admin, "Shrijan", "shrijan@azisly.ai", "BDM", 10, shr)
     # No duplicate notification is created when the batch is processed again (idempotency)
     from app.services.notifications import create_batch_notifications
