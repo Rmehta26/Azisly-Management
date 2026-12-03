@@ -20,7 +20,7 @@ INITIAL_COURSES = [("BDM", "BDM"), ("AICA", "AI Corporate Analyst"), ("CATF", "C
 INITIAL_EMPLOYEES = [
     ("Rashmi", "rashmi@azisly.ai"),
     ("Yatin", "yatin@azisly.ai"),
-    ("Ashna", "eshna@azisly.ai"),
+    ("Eshna", "eshna@azisly.ai"),
     ("Shrijan", "shrijan@azisly.ai"),
 ]
 

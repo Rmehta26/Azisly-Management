@@ -214,12 +214,12 @@ def _check_notification(client, admin, emp_name, expected_email, course_name, ex
 def test_04_employee_notifications(client, admin, employees):
     _check_notification(client, admin, "Rashmi", "rashmi@azisly.ai", "AI Corporate Analyst", 100, employees["Rashmi"]["id"])
     n = _check_notification(client, admin, "Yatin", "yatin@azisly.ai", "AI Corporate Analyst", 100, employees["Yatin"]["id"])
-    # Ashna & Shrijan: assign BDM leads (equal split of 20)
-    ash, shr = employees["Ashna"]["id"], employees["Shrijan"]["id"]
+    # Eshna & Shrijan: assign BDM leads (equal split of 20)
+    ash, shr = employees["Eshna"]["id"], employees["Shrijan"]["id"]
     r = client.post("/api/assignments/confirm", headers=admin,
                     json={"course_id": S["bdm"], "employee_ids": [ash, shr], "method": "equal"})
     assert r.status_code == 200, r.text
-    _check_notification(client, admin, "Ashna", "eshna@azisly.ai", "BDM", 10, ash)
+    _check_notification(client, admin, "Eshna", "eshna@azisly.ai", "BDM", 10, ash)
     _check_notification(client, admin, "Shrijan", "shrijan@azisly.ai", "BDM", 10, shr)
     # No duplicate notification is created when the batch is processed again (idempotency)
     from app.services.notifications import create_batch_notifications
@@ -293,7 +293,7 @@ def test_05_employee_dashboard_privacy(client, admin, employees):
 
 # --------------------------------------------------------------------------- Test 6
 def test_06_reassignment(client, admin, employees):
-    rashmi, yatin, ashna = employees["Rashmi"]["id"], employees["Yatin"]["id"], employees["Ashna"]["id"]
+    rashmi, yatin, ashna = employees["Rashmi"]["id"], employees["Yatin"]["id"], employees["Eshna"]["id"]
     lead = client.get("/api/leads", headers=admin, params={"assigned_employee_id": yatin, "page_size": 1}).json()["items"][0]
     # Automatic assignment of an already-assigned lead is rejected
     r = client.post("/api/assignments/confirm", headers=admin,
@@ -317,13 +317,13 @@ def test_06_reassignment(client, admin, employees):
                     json={"lead_ids": [lead["id"]], "to_employee_id": ashna, "reason": "Yatin on leave"})
     assert r.status_code == 200 and r.json()["moved"] == 1
     detail = client.get(f"/api/leads/{lead['id']}", headers=admin).json()
-    assert detail["assigned_employee_name"] == "Ashna"
+    assert detail["assigned_employee_name"] == "Eshna"
     hist = detail["assignments"]
-    assert [a["employee_name"] for a in hist] == ["Yatin", "Ashna"]
+    assert [a["employee_name"] for a in hist] == ["Yatin", "Eshna"]
     assert hist[0]["is_active"] is False and hist[0]["end_reason"] == "Yatin on leave" and hist[1]["is_active"]
     assert detail["assignment_history"][-1]["action"] == "reassigned"
     assert client.get("/api/assignments/integrity", headers=admin).json()["leads_with_multiple_active_owners"] == 0
-    # Ashna got a notification for the reassigned lead; Yatin keeps his history
+    # Eshna got a notification for the reassigned lead; Yatin keeps his history
     notifs = client.get("/api/assignments/notifications", headers=admin, params={"employee_id": ashna}).json()
     assert any("Reassigned" in (n["excel_filename"] or "") and n["lead_count"] == 1 for n in notifs)
     y_hist = client.get(f"/api/employees/{yatin}/assignment-history", headers=admin).json()["items"]
@@ -344,7 +344,7 @@ def test_06b_concurrent_assignment_never_double_assigns(client, admin, employees
             except engine.AssignmentError as e:
                 results.append(("conflict", emp, str(e)))
 
-    t1 = threading.Thread(target=run, args=(employees["Ashna"]["id"],))
+    t1 = threading.Thread(target=run, args=(employees["Eshna"]["id"],))
     t2 = threading.Thread(target=run, args=(employees["Shrijan"]["id"],))
     t1.start(); t2.start(); t1.join(); t2.join()
     oks = [r for r in results if r[0] == "ok"]
@@ -611,7 +611,7 @@ def test_14_course_outreach_end_to_end(client, admin, employees, tmp_path):
     assert "grow with BDM" in t["subject"] and "https://azisly.example/bdm" in t["body"]
     assert t["mergo_body"] == "Hi {{Full Name}}, apply: {{Course Link}}" and t["status"] == "simulated"
 
-    all_emps = [employees[n]["id"] for n in ("Rashmi", "Yatin", "Ashna", "Shrijan")]
+    all_emps = [employees[n]["id"] for n in ("Rashmi", "Yatin", "Eshna", "Shrijan")]
     req = {"name": "BDM - B.Tech 2023", "course_id": bdm, "filters": seg, "excluded_student_ids": excluded,
            "assign": {"employee_ids": all_emps, "method": "equal"},
            "email": {"delivery": "mergo", "subject": "x", "body": "y"},
@@ -641,7 +641,7 @@ def test_14_course_outreach_end_to_end(client, admin, employees, tmp_path):
     # Each employee was notified with only their BDM leads
     b = client.get(f"/api/assignments/batches/{o['assignment_batch_id']}", headers=admin).json()
     assert sorted((n["employee_name"], n["lead_count"], n["course_name"]) for n in b["notifications"]) == [
-        ("Ashna", 52, "BDM"), ("Rashmi", 52, "BDM"), ("Shrijan", 52, "BDM"), ("Yatin", 52, "BDM")]
+        ("Eshna", 52, "BDM"), ("Rashmi", 52, "BDM"), ("Shrijan", 52, "BDM"), ("Yatin", 52, "BDM")]
 
     # Mergo file: Email Address + merge-tag columns, owner per row
     xl = client.get(f"/api/campaigns/{o['email_campaign_id']}/mergo-export", headers=admin)
@@ -652,7 +652,7 @@ def test_14_course_outreach_end_to_end(client, admin, employees, tmp_path):
     assert "Merge status" not in header and "Merge date" not in header
     rows = list(ws.iter_rows(min_row=2, values_only=True))
     assert len(rows) == 228 and all(r[3] == "BDM" and r[4] == "https://azisly.example/bdm" for r in rows)
-    assert {r[header.index("Assigned To")] for r in rows} == {"Rashmi", "Yatin", "Ashna", "Shrijan"}
+    assert {r[header.index("Assigned To")] for r in rows} == {"Rashmi", "Yatin", "Eshna", "Shrijan"}
     # Split into Gmail-sized parts
     client.patch("/api/settings", headers=admin, json={"mergo_batch_size": 100})
     part3 = client.get(f"/api/campaigns/{o['email_campaign_id']}/mergo-export", headers=admin, params={"part": 3})

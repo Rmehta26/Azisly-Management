@@ -11,7 +11,7 @@ Last updated: 2026-11-30
 | 1 | Student import: categorization, batch extraction, duplicates, manual correction, DB insertion, re-import detection | ✅ |
 | 2 | Course selection: B.Tech + 2023 → AI Corporate Analyst leads; multi-course students; fields kept separate | ✅ |
 | 3 | Assign 100 leads to Rashmi + 100 to Yatin; exactly one active owner each | ✅ |
-| 4 | Notifications for Rashmi/Yatin/Ashna/Shrijan: recipient, course, count, Excel with only their leads, status, idempotency, resend, combined mode | ✅ (simulation mode) |
+| 4 | Notifications for Rashmi/Yatin/Eshna/Shrijan: recipient, course, count, Excel with only their leads, status, idempotency, resend, combined mode | ✅ (simulation mode) |
 | 5 | Rashmi sees only her leads; can't access Yatin's leads, student DB or reassignment | ✅ |
 | 6 | Automatic assignment rejects already-assigned leads; DB constraint; reasoned reassignment preserves history | ✅ |
 | 6b | Two concurrent assignment operations never double-assign | ✅ |
