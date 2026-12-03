@@ -1,7 +1,7 @@
 from collections import OrderedDict
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -123,6 +123,29 @@ def export_leads(course_id: list[int] | None = Query(None), status: list[str] | 
     return Response(leads_workbook(sheets),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.post("/excel-update")
+def excel_update(request: Request, file: UploadFile = File(...), apply: bool = False,
+                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Upload an edited leads Excel. apply=false -> preview of changes only; apply=true -> save them.
+    Sales employees can only change leads assigned to them."""
+    from ..services.importer import store_upload
+    from ..services.lead_excel import process
+    if not (file.filename or "").lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(400, "Upload the Excel file (.xlsx) you received or exported")
+    path = store_upload(user.tenant_id, file.filename, file.file)  # kept as a record of what was uploaded
+    try:
+        res = process(db, user, path, apply)
+    except Exception as e:  # corrupt / not an Excel file
+        db.rollback()
+        raise HTTPException(400, f"Could not read this Excel file: {e}")
+    if apply:
+        audit(db, user, "leads.excel_update", details={"file": file.filename, "leads_changed": res["updated_leads"],
+                                                       "changes": len(res["changes"]), "errors": len(res["errors"])},
+              request=request)
+        db.commit()
+    return res
 
 
 @router.get("/statuses")

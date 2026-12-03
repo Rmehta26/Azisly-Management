@@ -254,7 +254,7 @@ def test_04b_combined_notification_mode(client, admin, employees):
     assert len(notifs) == 1 and notifs[0]["lead_count"] == 10 and notifs[0]["course_name"] == "Combined"
     assert "Multiple Courses" in notifs[0]["subject"]
     wb = load_workbook(io.BytesIO(client.get(f"/api/assignments/notifications/{notifs[0]['id']}/excel", headers=admin).content))
-    assert sorted(wb.sheetnames) == ["AI Corporate Analyst", "CATF"]
+    assert sorted(wb.sheetnames) == ["AI Corporate Analyst", "CATF", "How to update"]
     client.patch("/api/settings", headers=admin, json={"notification_grouping": "per_course"})
 
 
@@ -285,7 +285,7 @@ def test_05_employee_dashboard_privacy(client, admin, employees):
                              "reason": "x"}).status_code == 403
     # Own export contains only own leads
     wb = load_workbook(io.BytesIO(client.get("/api/leads/export", headers=rashmi).content))
-    total_rows = sum(ws.max_row - 1 for ws in wb.worksheets)
+    total_rows = sum(ws.max_row - 1 for ws in wb.worksheets if ws.title != "How to update")
     assert total_rows == 110
 
 
@@ -711,6 +711,76 @@ def test_14_course_outreach_end_to_end(client, admin, employees, tmp_path):
     # Listing
     lst = client.get("/api/outreach", headers=admin).json()
     assert lst[0]["id"] == o["id"] and lst[0]["email_campaign"]["mergo_files"] == 1
+
+
+def test_15_employee_updates_leads_via_excel(client, admin, employees, tmp_path):
+    """Employee edits the leads Excel (status, interest, follow-up, note) and uploads it; dashboard reflects it."""
+    yatin = login(client, "yatin@azisly.ai", EMP_PASS)
+    before = client.get("/api/analytics/dashboard", headers=yatin).json()["overview"]
+    admin_before = client.get("/api/analytics/dashboard", headers=admin).json()["overview"]
+    xl = client.get("/api/leads/export", headers=yatin)
+    wb = load_workbook(io.BytesIO(xl.content))
+    assert "How to update" in wb.sheetnames
+    ws = wb[wb.sheetnames[0]]
+    hdr = [c.value for c in ws[1]]
+    assert {"Lead Status", "Interest Level", "Next Follow-up", "Notes"} <= set(hdr)
+    assert any("Lead Status" in "".join(str(x) for x in dv.sqref.ranges) or dv.formula1.startswith('"New')
+               for dv in ws.data_validations.dataValidation)  # dropdown present
+    col = {h: i + 1 for i, h in enumerate(hdr)}
+    lead_a, lead_b = ws.cell(2, col["Lead ID"]).value, ws.cell(3, col["Lead ID"]).value
+    ws.cell(2, col["Lead Status"]).value = "Interested"
+    ws.cell(2, col["Interest Level"]).value = "hot"
+    ws.cell(2, col["Next Follow-up"]).value = "2026-12-20 15:30"
+    ws.cell(2, col["Notes"]).value = "Called - keen on BDM, send brochure"
+    ws.cell(3, col["Lead Status"]).value = "Maybe later"  # invalid
+    rashmi_lead = client.get("/api/leads", headers=admin, params={"assigned_employee_id": employees["Rashmi"]["id"],
+                                                                  "page_size": 1}).json()["items"][0]
+    ws.append([rashmi_lead["lead_code"]] + [None] * (col["Lead Status"] - 2) + ["Lost"])  # not Yatin's lead
+    p = tmp_path / "yatin_edit.xlsx"
+    wb.save(p)
+
+    def up(apply):
+        with p.open("rb") as f:
+            return client.post("/api/leads/excel-update", headers=yatin, params={"apply": apply},
+                               files={"file": ("yatin_edit.xlsx", f)})
+    prev = up(False)
+    assert prev.status_code == 200, prev.text
+    pv = prev.json()
+    assert pv["applied"] is False and pv["leads_changed"] == 1
+    assert {(c["field"], c["new"]) for c in pv["changes"]} == {
+        ("Lead Status", "Interested"), ("Interest Level", "hot"), ("Next Follow-up", "2026-12-20 15:30"),
+        ("Note added", "Called - keen on BDM, send brochure")}
+    errs = " | ".join(e["error"] for e in pv["errors"])
+    assert "Unknown Lead Status 'Maybe later'" in errs and "not assigned to you" in errs
+    detail = client.get(f"/api/leads/{int(lead_a.split('-')[1])}", headers=yatin).json()
+    assert detail["status"] != "interested"  # preview saved nothing
+
+    res = up(True).json()
+    assert res["applied"] and res["updated_leads"] == 1
+    d = client.get(f"/api/leads/{int(lead_a.split('-')[1])}", headers=yatin).json()
+    assert d["status"] == "interested" and d["interest_level"] == "hot"
+    assert d["next_follow_up_at"].startswith("2026-12-20T10:00")  # 15:30 IST stored as 10:00 UTC
+    assert d["status_history"][-1]["source"] == "excel"
+    assert any(c["content"] == "Called - keen on BDM, send brochure" for c in d["communications"])
+    assert any(f["due_at"].startswith("2026-12-20T10:00") for f in d["follow_ups"])
+    # dashboards reflect it immediately
+    after = client.get("/api/analytics/dashboard", headers=yatin).json()["overview"]
+    assert after["total_interested"] == before["total_interested"] + 1
+    assert after["pending_follow_ups"] == before["pending_follow_ups"] + 1
+    assert client.get("/api/analytics/dashboard", headers=admin).json()["overview"]["total_interested"] == \
+        admin_before["total_interested"] + 1
+    # Rashmi's lead untouched; second upload changes nothing (no duplicate note/history)
+    assert client.get(f"/api/leads/{rashmi_lead['id']}", headers=admin).json()["status"] == rashmi_lead["status"]
+    again = up(True).json()
+    assert again["changes"] == [] and again["updated_leads"] == 0
+    d2 = client.get(f"/api/leads/{int(lead_a.split('-')[1])}", headers=yatin).json()
+    assert len(d2["status_history"]) == len(d["status_history"]) and len(d2["communications"]) == len(d["communications"])
+    assert client.get("/api/audit-logs", headers=admin, params={"action": "leads.excel_update"}).json()
+    # junk upload rejected cleanly
+    bad = tmp_path / "x.xlsx"
+    bad.write_bytes(b"not excel")
+    with bad.open("rb") as f:
+        assert client.post("/api/leads/excel-update", headers=yatin, files={"file": ("x.xlsx", f)}).status_code == 400
 
 
 # --------------------------------------------------------------------------- extra

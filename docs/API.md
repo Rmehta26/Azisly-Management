@@ -162,6 +162,7 @@ Roles: **admin** (everything), **manager** (students, leads, assignment, campaig
 | Method | Path | Summary |
 |---|---|---|
 | GET | `/api/leads` | Employees automatically see only their own leads. |
+| POST | `/api/leads/excel-update` | Upload an edited leads Excel. apply=false -> preview of changes only; apply=true -> save them. |
 | GET | `/api/leads/export` | Export leads to Excel. Employees can export only their own leads, and only if permitted. |
 | POST | `/api/leads/from-students` | Create course-specific leads for selected students (or every student matching a filter). |
 | GET | `/api/leads/ids` | Lead Ids |

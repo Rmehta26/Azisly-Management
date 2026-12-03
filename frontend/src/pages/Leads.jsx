@@ -18,14 +18,19 @@ export default function Leads() {
   const [applied, setApplied] = useState(f)
   const [page, setPage] = useState(1)
   const [open, setOpen] = useState(null)
+  const [upload, setUpload] = useState(false)
   const list = useAsync(() => api('/leads', { params: { ...applied, unassigned: applied.unassigned || undefined, page, page_size: 50 } }), [applied, page])
   const set = (k) => (v) => setF({ ...f, [k]: v })
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="h1">{isEmp ? 'My Leads' : 'Lead Management'}</h1>
-        <button className="btn-secondary" onClick={() => download('/leads/export', { course_id: applied.course_id, status: applied.status })}>Export to Excel</button>
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-secondary" onClick={() => download('/leads/export', { course_id: applied.course_id, status: applied.status })}>Export to Excel</button>
+          <button className="btn" onClick={() => setUpload(true)}>Upload updated Excel</button>
+        </div>
       </div>
+      {upload && <ExcelUpdateModal onClose={() => setUpload(false)} onApplied={() => list.reload()} />}
       <div className="card grid gap-3 md:grid-cols-2 lg:grid-cols-3">
         <Field label="Search"><input className="input" value={f.q} onChange={(e) => set('q')(e.target.value)} /></Field>
         <Field label="Course"><MultiSelect options={(courses.data || []).map((c) => ({ value: c.id, label: c.name }))} value={f.course_id} onChange={set('course_id')} /></Field>
@@ -57,6 +62,57 @@ export default function Leads() {
       </div>
       {open && <LeadModal id={open} onClose={() => { setOpen(null); list.reload() }} />}
     </div>
+  )
+}
+
+function ExcelUpdateModal({ onClose, onApplied }) {
+  const [file, setFile] = useState(null)
+  const [preview, setPreview] = useState(null)
+  const [done, setDone] = useState(null)
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const send = async (apply) => {
+    setErr(null); setBusy(true)
+    try {
+      const fd = new FormData(); fd.append('file', file)
+      const r = await api('/leads/excel-update', { method: 'POST', form: fd, params: { apply } })
+      if (apply) { setDone(r); onApplied() } else setPreview(r)
+    } catch (e) { setErr(e.message) } finally { setBusy(false) }
+  }
+  return (
+    <Modal title="Upload updated leads Excel" onClose={onClose} wide>
+      <div className="space-y-3 text-sm">
+        <p className="text-slate-600">Use the Excel you received by email or exported here. Change the <b>orange</b> columns (Lead Status, Interest Level, Next Follow-up, Notes), save, and upload it. You'll see the changes before anything is saved.</p>
+        <ErrorBox error={err} />
+        {!done && (
+          <div className="flex flex-wrap gap-2">
+            <input type="file" accept=".xlsx" className="input max-w-md" onChange={(e) => { setFile(e.target.files[0]); setPreview(null) }} />
+            <button className="btn-secondary" disabled={!file || busy} onClick={() => send(false)}>Check changes</button>
+          </div>
+        )}
+        {preview && !done && (
+          <div className="space-y-2">
+            {preview.errors.length > 0 && (
+              <Notice tone="amber"><b>{preview.errors.length} row(s) will be skipped:</b>
+                <ul className="ml-4 list-disc">{preview.errors.slice(0, 20).map((e, i) => <li key={i}>{e.sheet} row {e.row} ({e.lead || '—'}): {e.error}</li>)}</ul></Notice>
+            )}
+            {preview.changes.length ? (
+              <>
+                <div className="font-semibold">{preview.changes.length} change(s) to {preview.leads_changed} lead(s):</div>
+                <div className="max-h-72 overflow-auto rounded-lg border">
+                  <table className="table">
+                    <thead><tr><th>Row</th><th>Student</th><th>Course</th><th>Field</th><th>From</th><th>To</th></tr></thead>
+                    <tbody>{preview.changes.map((c, i) => <tr key={i}><td>{c.row}</td><td>{c.student}</td><td>{c.course}</td><td>{c.field}</td><td className="text-slate-500">{c.old}</td><td className="font-medium">{c.new}</td></tr>)}</tbody>
+                  </table>
+                </div>
+                <button className="btn" disabled={busy} onClick={() => send(true)}>Apply {preview.changes.length} change(s)</button>
+              </>
+            ) : <Notice>No changes found in this file ({preview.rows} rows checked).</Notice>}
+          </div>
+        )}
+        {done && <Notice tone="green">Saved: {done.updated_leads} lead(s) updated. Your dashboard and the lead history now show the changes.{done.errors.length ? ` ${done.errors.length} row(s) were skipped.` : ''}</Notice>}
+      </div>
+    </Modal>
   )
 }
 
