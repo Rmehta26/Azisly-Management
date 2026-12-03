@@ -158,6 +158,8 @@ def test_email_status_tracking(client, admin, employees, google):
     assert r.status_code == 400 and "opted out" in r.text.lower()
 
     # ---- 3. estimated open (pixel): several fetches in the same minute count once
+    if datetime.now(timezone.utc).second >= 58:  # don't let the 3 fetches straddle a minute boundary
+        time.sleep(3)
     for _ in range(3):
         px = client.get(f"/api/t/o/{tid}.gif", headers={"User-Agent": "Mozilla/5.0 (via ggpht.com GoogleImageProxy)"})
         assert px.status_code == 200 and px.headers["content-type"] == "image/gif"

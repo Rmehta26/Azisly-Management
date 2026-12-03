@@ -6,11 +6,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import BASE_DIR, get_settings
+from .config import BASE_DIR, get_settings, production_problems
 from .db import SessionLocal
 from .routers import (
     analytics, assignments, auth, campaigns, courses, email_tracking, employees, followups, imports, integrations,
-    jobs, leads, outbox, outreach, students,
+    internal, jobs, leads, outbox, outreach, students,
 )
 from .seed import init_db, seed
 
@@ -19,18 +19,23 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    problems = production_problems(settings)
+    if problems:  # refuse to start a public server with unsafe settings
+        raise RuntimeError("Unsafe production settings:\n- " + "\n- ".join(problems))
     Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
     init_db()
     with SessionLocal() as db:
         seed(db)
-    from .services.mergo_sheets import start_background_sync
-    stop_sync = start_background_sync()  # reads linked Mergo sheets every few minutes
-    from .services import email_jobs
-    stop_mail = email_jobs.start()  # Gmail replies/bounces, watch renewal, 9 AM daily report
+    stops = []
+    if settings.run_background_jobs:  # on Cloud Run, Cloud Scheduler calls /api/internal/cron/* instead
+        from .services.mergo_sheets import start_background_sync
+        stops.append(start_background_sync())  # reads linked Mergo sheets every few minutes
+        from .services import email_jobs
+        stops.append(email_jobs.start())  # Gmail replies/bounces, watch renewal, 9 AM daily report
     yield
-    stop_mail.set()
-    if stop_sync:
-        stop_sync.set()
+    for stop in stops:
+        if stop:
+            stop.set()
 
 
 app = FastAPI(
@@ -54,7 +59,7 @@ async def clear_outdated_app_cache(request, call_next):
 
 
 for r in (auth, students, imports, courses, leads, employees, assignments, campaigns, followups, jobs,
-          integrations, analytics, outreach, outbox, email_tracking):
+          integrations, analytics, outreach, outbox, email_tracking, internal):
     app.include_router(r.router)
 
 

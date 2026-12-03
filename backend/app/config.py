@@ -107,6 +107,12 @@ class Settings(BaseSettings):
     tracking_base_url: str = "http://localhost:8000"
     daily_report_hour: int = 9  # India time; daily email activity report to admins / managers
 
+    # Scheduled jobs (Mergo sheet sync, Gmail monitoring, daily report). True: background threads inside the
+    # server (fine on one always-on machine). On Cloud Run set False and let Cloud Scheduler call
+    # POST /api/internal/cron/{email|mergo} with the header X-Cron-Token: <CRON_TOKEN>.
+    run_background_jobs: bool = True
+    cron_token: str = ""
+
     @property
     def gmail_configured(self) -> bool:
         return bool(self.gmail_client_id and self.gmail_client_secret)
@@ -118,6 +124,32 @@ class Settings(BaseSettings):
     @property
     def is_sqlite(self) -> bool:
         return self.database_url.startswith("sqlite")
+
+
+_DEFAULT_SECRET = "dev-only-change-me"
+
+
+def production_problems(s: Settings) -> list[str]:
+    """Settings that are unsafe for a public server. Empty outside ENVIRONMENT=production."""
+    if s.environment != "production":
+        return []
+    p = []
+    if s.secret_key in ("", _DEFAULT_SECRET, "change-me-to-a-long-random-string") or len(s.secret_key) < 32:
+        p.append("SECRET_KEY must be a random string of at least 32 characters")
+    if s.is_sqlite:
+        p.append("DATABASE_URL must point to PostgreSQL (a SQLite file is lost when a cloud container restarts)")
+    if not s.token_encryption_key:
+        p.append("TOKEN_ENCRYPTION_KEY must be set (encrypts the Gmail refresh token)")
+    if not s.run_background_jobs and len(s.cron_token) < 24:
+        p.append("CRON_TOKEN (24+ characters) is required when RUN_BACKGROUND_JOBS=false")
+    for name in ("public_app_url", "tracking_base_url"):
+        if not getattr(s, name).startswith("https://"):
+            p.append(f"{name.upper()} must be an https:// address")
+    if s.gmail_configured and not s.gmail_redirect_uri.startswith("https://"):
+        p.append("GMAIL_REDIRECT_URI must be an https:// address")
+    if s.gmail_pubsub_topic and not s.gmail_pubsub_subscription and len(s.gmail_push_token) < 24:
+        p.append("GMAIL_PUSH_TOKEN (24+ characters) is required for Pub/Sub push")
+    return p
 
 
 @lru_cache

@@ -13,3 +13,4 @@ frontend/dist/
 deploy/azure/*.local.txt
 backend/*.backup-*.db
 .claude/settings.local.json
+deploy/gcp/*.local.yaml

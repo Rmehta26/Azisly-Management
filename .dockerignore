@@ -1,0 +1,20 @@
+# Never copy secrets, local databases, uploads or build caches into the image.
+.git
+.github
+.claude
+**/.env
+**/.env.*
+!backend/.env.example
+backend/.venv
+backend/storage
+backend/storage_demo
+backend/*.db
+backend/*.db-*
+backend/.pytest_cache
+**/__pycache__
+**/*.pyc
+frontend/node_modules
+frontend/dist
+deploy/**/*.local.txt
+*.json.key
+**/service-account*.json
