@@ -40,10 +40,14 @@ function TestModeBanner() {
   const { sending, user } = useAuth()
   if (!sending?.test_mode) return null
   const live = sending.email_mode === 'test_allowlist'
+  // team addresses (company domain) vs the test lead(s), so staff are not mistaken for test students
+  const all = sending.allowed_test_recipients || []
+  const team = all.filter((e) => e.toLowerCase().endsWith('@azisly.ai'))
+  const testLeads = all.filter((e) => !team.includes(e))
   return (
     <div className="bg-violet-700 px-4 py-1.5 text-center text-xs font-medium text-white">
       TEST MODE · {live
-        ? <>emails are delivered only to {sending.allowed_test_recipients.join(' and ')}; nobody else is contacted</>
+        ? <>emails reach only the test lead {testLeads.join(', ') || '(none)'}{team.length > 0 && <> and the team&apos;s own inboxes</>}; no other student is contacted</>
         : <>no emails or WhatsApp messages leave this computer</>}
       {user.role !== 'employee' && <> · <NavLink to="/settings?tab=outbox" className="underline">see Test Outbox</NavLink></>}
     </div>
