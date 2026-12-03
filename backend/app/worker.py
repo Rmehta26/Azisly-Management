@@ -6,7 +6,7 @@ from .db import SessionLocal
 
 settings = get_settings()
 
-celery_app = Celery("azizly", broker=settings.broker_url or "memory://", backend=None)
+celery_app = Celery("azisly", broker=settings.broker_url or "memory://", backend=None)
 celery_app.conf.update(
     task_always_eager=not settings.broker_url,
     task_eager_propagates=False,
@@ -14,14 +14,14 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     timezone="Asia/Kolkata",
     beat_schedule={
-        "campaign-queues": {"task": "azizly.process_all_campaign_queues", "schedule": 300.0},
-        "notification-retries": {"task": "azizly.retry_due_notifications", "schedule": 60.0},
-        "follow-up-rules": {"task": "azizly.run_follow_up_rules", "schedule": 3600.0},
+        "campaign-queues": {"task": "azisly.process_all_campaign_queues", "schedule": 300.0},
+        "notification-retries": {"task": "azisly.retry_due_notifications", "schedule": 60.0},
+        "follow-up-rules": {"task": "azisly.run_follow_up_rules", "schedule": 3600.0},
     },
 )
 
 
-@celery_app.task(name="azizly.process_assignment_batch")
+@celery_app.task(name="azisly.process_assignment_batch")
 def process_assignment_batch(batch_id: int) -> list[int]:
     from .services.notifications import create_batch_notifications, send_notification
     with SessionLocal() as db:
@@ -31,14 +31,14 @@ def process_assignment_batch(batch_id: int) -> list[int]:
         return ids
 
 
-@celery_app.task(name="azizly.send_assignment_notification")
+@celery_app.task(name="azisly.send_assignment_notification")
 def send_assignment_notification(notification_id: int) -> str:
     from .services.notifications import send_notification
     with SessionLocal() as db:
         return send_notification(db, notification_id).status
 
 
-@celery_app.task(name="azizly.retry_due_notifications")
+@celery_app.task(name="azisly.retry_due_notifications")
 def retry_due_notifications() -> int:
     from .services.notifications import due_retries, send_notification
     with SessionLocal() as db:
@@ -48,14 +48,14 @@ def retry_due_notifications() -> int:
         return len(ids)
 
 
-@celery_app.task(name="azizly.process_campaign_queue")
+@celery_app.task(name="azisly.process_campaign_queue")
 def process_campaign_queue(tenant_id: int) -> dict:
     from .services.campaigns import process_queue
     with SessionLocal() as db:
         return process_queue(db, tenant_id)
 
 
-@celery_app.task(name="azizly.process_all_campaign_queues")
+@celery_app.task(name="azisly.process_all_campaign_queues")
 def process_all_campaign_queues() -> int:
     from sqlalchemy import select
     from .models import Tenant
@@ -67,7 +67,7 @@ def process_all_campaign_queues() -> int:
         return len(tids)
 
 
-@celery_app.task(name="azizly.run_follow_up_rules")
+@celery_app.task(name="azisly.run_follow_up_rules")
 def run_follow_up_rules() -> int:
     from sqlalchemy import select
     from .models import Tenant
@@ -79,7 +79,7 @@ def run_follow_up_rules() -> int:
         return len(tids)
 
 
-@celery_app.task(name="azizly.stage_import")
+@celery_app.task(name="azisly.stage_import")
 def stage_import_task(job_id: int) -> str:
     from .models import ImportJob
     from .services.importer import stage_import
@@ -95,7 +95,7 @@ def stage_import_task(job_id: int) -> str:
         return job.status
 
 
-@celery_app.task(name="azizly.commit_import")
+@celery_app.task(name="azisly.commit_import")
 def commit_import_task(job_id: int, user_id: int | None) -> dict:
     from .models import ImportJob
     from .services.importer import commit_import

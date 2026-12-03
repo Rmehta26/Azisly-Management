@@ -18,6 +18,18 @@ from ..security import require_manager
 router = APIRouter(prefix="/api/outbox", tags=["test outbox"])
 _NAME = re.compile(r"^[0-9a-f]{32}\.eml$")
 
+# Messages saved before the spelling fix carry the old header prefix; read both so they still show up.
+_PREFIXES = ("X-Azisly-", "X-Azi" + "zly-")
+
+
+def _h(msg, name: str):
+    for prefix in _PREFIXES:
+        v = msg[prefix + name]
+        if v:
+            return v
+    return None
+
+
 
 def _dir() -> Path:
     return Path(get_settings().storage_dir) / "outbox"
@@ -29,21 +41,21 @@ def _parse(path: Path):
 
 
 def _tenant_of(db: Session, msg) -> int | None:
-    if msg["X-Azizly-Tenant"]:
-        return int(msg["X-Azizly-Tenant"])
-    if msg["X-Azizly-Notification-Id"]:
-        n = db.get(AssignmentNotification, int(msg["X-Azizly-Notification-Id"]))
+    if _h(msg, "Tenant"):
+        return int(_h(msg, "Tenant"))
+    if _h(msg, "Notification-Id"):
+        n = db.get(AssignmentNotification, int(_h(msg, "Notification-Id")))
         return n.tenant_id if n else None
-    if msg["X-Azizly-Campaign-Id"]:
-        c = db.get(Campaign, int(msg["X-Azizly-Campaign-Id"]))
+    if _h(msg, "Campaign-Id"):
+        c = db.get(Campaign, int(_h(msg, "Campaign-Id")))
         return c.tenant_id if c else None
     return None
 
 
 def _kind(msg) -> str:
-    if msg["X-Azizly-Notification-Id"]:
+    if _h(msg, "Notification-Id"):
         return "Lead assignment notification"
-    if msg["X-Azizly-Campaign-Id"]:
+    if _h(msg, "Campaign-Id"):
         return "Campaign email"
     if str(msg["Subject"] or "").startswith("[TEST]"):
         return "Test email"
@@ -59,7 +71,7 @@ def _summary(path: Path, msg) -> dict:
         from datetime import datetime, timezone
         when = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()
     return {"id": path.name, "to": str(msg["To"] or ""), "subject": str(msg["Subject"] or ""), "at": when,
-            "kind": _kind(msg), "delivered": msg["X-Azizly-Test-Delivered"] == "yes",
+            "kind": _kind(msg), "delivered": _h(msg, "Test-Delivered") == "yes",
             "attachments": [a.get_filename() for a in msg.iter_attachments()]}
 
 

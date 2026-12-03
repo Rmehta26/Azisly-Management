@@ -6,10 +6,10 @@
 #          Storage account + file share (uploads / Excel files), Container Apps environment,
 #          3 container apps (api, worker, beat). Review pricing tiers before running.
 #
-# Usage:  ./deploy.ps1 -Prefix azizly -Location centralindia
+# Usage:  ./deploy.ps1 -Prefix azisly -Location centralindia
 
 param(
-  [string]$Prefix = "azizly",
+  [string]$Prefix = "azisly",
   [string]$Location = "centralindia",
   [string]$ResourceGroup = "$Prefix-rg"
 )
@@ -29,13 +29,13 @@ az group create -n $ResourceGroup -l $Location | Out-Null
 
 # Container registry + cloud build (no local Docker)
 az acr create -g $ResourceGroup -n $acr --sku Basic --admin-enabled true | Out-Null
-az acr build -r $acr -t azizly:latest (Resolve-Path "$PSScriptRoot/../..")
+az acr build -r $acr -t azisly:latest (Resolve-Path "$PSScriptRoot/../..")
 
 # PostgreSQL Flexible Server (Burstable B1ms is the smallest tier)
 az postgres flexible-server create -g $ResourceGroup -n $pg -l $Location --tier Burstable --sku-name Standard_B1ms `
-  --admin-user azizly --admin-password $pgPassword --version 16 --storage-size 32 --public-access 0.0.0.0 --yes | Out-Null
-az postgres flexible-server db create -g $ResourceGroup -s $pg -d azizly | Out-Null
-$dbUrl = "postgresql+psycopg://azizly:$pgPassword@$pg.postgres.database.azure.com:5432/azizly?sslmode=require"
+  --admin-user azisly --admin-password $pgPassword --version 16 --storage-size 32 --public-access 0.0.0.0 --yes | Out-Null
+az postgres flexible-server db create -g $ResourceGroup -s $pg -d azisly | Out-Null
+$dbUrl = "postgresql+psycopg://azisly:$pgPassword@$pg.postgres.database.azure.com:5432/azisly?sslmode=require"
 
 # Redis (Basic C0)
 az redis create -g $ResourceGroup -n $redis -l $Location --sku Basic --vm-size c0 | Out-Null
@@ -56,7 +56,7 @@ az containerapp env storage set -g $ResourceGroup -n $envName --storage-name app
 $acrServer = az acr show -n $acr --query loginServer -o tsv
 $acrUser = az acr credential show -n $acr --query username -o tsv
 $acrPass = az acr credential show -n $acr --query "passwords[0].value" -o tsv
-$image = "$acrServer/azizly:latest"
+$image = "$acrServer/azisly:latest"
 $secrets = "db-url=$dbUrl redis-url=$redisUrl secret-key=$secretKey admin-password=$adminPassword"
 $envVars = "DATABASE_URL=secretref:db-url REDIS_URL=secretref:redis-url SECRET_KEY=secretref:secret-key " +
            "SEED_ADMIN_PASSWORD=secretref:admin-password STORAGE_DIR=/app/backend/storage ENVIRONMENT=production " +
@@ -79,6 +79,6 @@ $fqdn = az containerapp show -g $ResourceGroup -n "$Prefix-api" --query properti
 az containerapp update -g $ResourceGroup -n "$Prefix-api" --set-env-vars "PUBLIC_APP_URL=https://$fqdn" "CORS_ORIGINS=https://$fqdn" | Out-Null
 
 $credFile = Join-Path $PSScriptRoot "azure-credentials.local.txt"
-"Admin login: admin@azizly.local / $adminPassword`nPostgreSQL password: $pgPassword" | Out-File -Encoding utf8 $credFile
+"Admin login: admin@azisly.local / $adminPassword`nPostgreSQL password: $pgPassword" | Out-File -Encoding utf8 $credFile
 Write-Host "Deployed: https://$fqdn  (credentials written to $credFile - store them in a password manager and delete the file)"
 Write-Host "To send real email set EMAIL_MODE=smtp and SMTP_* (e.g. Azure Communication Services SMTP) on the api + worker apps."

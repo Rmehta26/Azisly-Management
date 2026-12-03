@@ -604,11 +604,11 @@ def test_14_course_outreach_end_to_end(client, admin, employees, tmp_path):
     client.patch(f"/api/courses/{bdm}", headers=admin, json={
         "email_subject": "{{student_name}}, grow your career with {{course_name}}",
         "body": None, "email_body": "Hi {{student_name}} ({{college_name}}, {{passing_year}}), apply: {{course_link}}",
-        "application_link": "https://azizly.example/bdm"})
+        "application_link": "https://azisly.example/bdm"})
     t = client.post("/api/outreach/test-email", headers=admin, json={
         "course_id": bdm, "subject": "{{student_name}}, grow with {{course_name}}",
         "body": "Hi {{student_name}}, apply: {{course_link}}", "filters": seg, "send": True}).json()
-    assert "grow with BDM" in t["subject"] and "https://azizly.example/bdm" in t["body"]
+    assert "grow with BDM" in t["subject"] and "https://azisly.example/bdm" in t["body"]
     assert t["mergo_body"] == "Hi {{Full Name}}, apply: {{Course Link}}" and t["status"] == "simulated"
 
     all_emps = [employees[n]["id"] for n in ("Rashmi", "Yatin", "Ashna", "Shrijan")]
@@ -651,7 +651,7 @@ def test_14_course_outreach_end_to_end(client, admin, employees, tmp_path):
     assert header[:4] == ["Email Address", "First Name", "Full Name", "Course"]
     assert "Merge status" not in header and "Merge date" not in header
     rows = list(ws.iter_rows(min_row=2, values_only=True))
-    assert len(rows) == 228 and all(r[3] == "BDM" and r[4] == "https://azizly.example/bdm" for r in rows)
+    assert len(rows) == 228 and all(r[3] == "BDM" and r[4] == "https://azisly.example/bdm" for r in rows)
     assert {r[header.index("Assigned To")] for r in rows} == {"Rashmi", "Yatin", "Ashna", "Shrijan"}
     # Split into Gmail-sized parts
     client.patch("/api/settings", headers=admin, json={"mergo_batch_size": 100})

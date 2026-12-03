@@ -297,7 +297,7 @@ def _send_one(db: Session, c: Campaign, r: CampaignRecipient, course, job, today
             body += f"\n\n---\nTo stop receiving these emails, unsubscribe: {ctx['unsubscribe_link']}"
         res = send_email(st.email, subject, body, tenant_id=c.tenant_id,
                          headers={"List-Unsubscribe": f"<{ctx['unsubscribe_link']}>",
-                                  "X-Azizly-Campaign-Id": str(c.id), "X-Azizly-Recipient-Id": str(r.id)})
+                                  "X-Azisly-Campaign-Id": str(c.id), "X-Azisly-Recipient-Id": str(r.id)})
         status, msg_id, error = res.status, res.message_id, res.error
         log_content = f"{subject}\n\n{body}"
     else:

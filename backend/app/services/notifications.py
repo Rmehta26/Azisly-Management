@@ -143,7 +143,7 @@ def send_notification(db: Session, notification_id: int) -> AssignmentNotificati
     if notif.excel_path and Path(notif.excel_path).exists():
         attachments.append(Attachment(filename=notif.excel_filename, content=Path(notif.excel_path).read_bytes()))
     result = send_email(notif.recipient_email, notif.subject, notif.body, attachments, tenant_id=notif.tenant_id,
-                        headers={"X-Azizly-Notification-Id": str(notif.id)})
+                        headers={"X-Azisly-Notification-Id": str(notif.id)})
     notif.attempts += 1
     notif.delivery_mode = result.mode
     entry = {"at": _iso(), "event": result.status, "mode": result.mode, "attempt": notif.attempts}

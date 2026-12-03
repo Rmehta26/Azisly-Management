@@ -74,8 +74,8 @@ used for duplicate matching, which would otherwise have wrongly dropped 3,660 di
 - Passing batch Unknown for ~43,000 rows: 33,373 blank, plus ~10,500 that state only a year of study, an admission
   year or a 1-year session (e.g. "2nd Year (AY 2025-26)"). The original text is kept in `passing_year_raw`.
 - Sheets "Combined" and "Deeptis new sheet" were not imported.
-- The synthetic demo data was moved to `backend/azizly_dev.demo-backup.db`. Test-only work runs on the separate demo
-  instance (`azizly-demo`, port 8001, `backend/azizly_demo.db`).
+- The synthetic demo data was moved to `backend/azisly_dev.demo-backup.db`. Test-only work runs on the separate demo
+  instance (`azisly-demo`, port 8001, `backend/azisly_demo.db`).
 
 ## Known gaps / next steps
 Needs something from you (can't be finished without it):

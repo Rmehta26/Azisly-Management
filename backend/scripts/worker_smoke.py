@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 from tests.conftest_data import make_sample_excel  # noqa: E402
 
 PORT = 8002
-tmp = Path(tempfile.mkdtemp(prefix="azizly_worker_"))
+tmp = Path(tempfile.mkdtemp(prefix="azisly_worker_"))
 pw = secrets.token_urlsafe(12)
 env = {**os.environ,
        "DATABASE_URL": f"sqlite:///{(tmp / 'app.db').as_posix()}",
@@ -57,7 +57,7 @@ try:
 
     print("health:", wait_for(health, "API"))
     start(["-m", "celery", "-A", "app.worker.celery_app", "worker", "--pool=solo", "--loglevel=info"], "worker")
-    h = {"Authorization": "Bearer " + c.post(f"{base}/auth/login", json={"email": "admin@azizly.local", "password": pw}).json()["access_token"]}
+    h = {"Authorization": "Bearer " + c.post(f"{base}/auth/login", json={"email": "admin@azisly.local", "password": pw}).json()["access_token"]}
 
     xlsx = tmp / "students.xlsx"
     make_sample_excel(xlsx)
@@ -90,7 +90,7 @@ try:
         c.get(f"{base}/campaigns/{camp['id']}", headers=h).json()), "worker to process campaign queue")
     print("campaign processed by worker:", done["stats"])
     log = (tmp / "worker.log").read_text(errors="ignore")
-    for task in ("azizly.stage_import", "azizly.commit_import", "azizly.process_assignment_batch", "azizly.process_campaign_queue"):
+    for task in ("azisly.stage_import", "azisly.commit_import", "azisly.process_assignment_batch", "azisly.process_campaign_queue"):
         seen = f"Task {task}" in log and "succeeded" in log
         print(f"  worker log shows {task}: {'yes' if f'Task {task}' in log else 'NO'}")
         ok &= f"Task {task}" in log

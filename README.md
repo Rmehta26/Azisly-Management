@@ -15,7 +15,7 @@ copy .env.example .env      # then set SECRET_KEY, SEED_ADMIN_PASSWORD, SEED_EMP
 .\.venv\Scripts\python -m uvicorn app.main:app --reload --port 8000
 ```
 
-- Uses SQLite (`backend/azizly_dev.db`) unless `DATABASE_URL` points to PostgreSQL.
+- Uses SQLite (`backend/azisly_dev.db`) unless `DATABASE_URL` points to PostgreSQL.
 - Background jobs run in-process when `REDIS_URL` is empty, so no Redis is needed for development.
 - On first start the database is created and seeded: tenant Azisly.ai, the admin user, courses BDM /
   AI Corporate Analyst / CATF (details left blank for Admin to fill in), employees Rashmi, Yatin, Ashna, Shrijan
@@ -45,8 +45,8 @@ cd backend
 ### Demo instance for testing
 
 `scripts/demo_data.py http://localhost:8001` loads synthetic students into a separate demo server, so test campaigns
-and assignments never touch real data. Start it with `DATABASE_URL=sqlite:///.../azizly_demo.db` on port 8001;
-`.claude/launch.json` has an `azizly-demo` config.
+and assignments never touch real data. Start it with `DATABASE_URL=sqlite:///.../azisly_demo.db` on port 8001;
+`.claude/launch.json` has an `azisly-demo` config.
 
 ### Database migrations
 

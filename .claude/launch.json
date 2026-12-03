@@ -2,19 +2,19 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "azizly",
+      "name": "azisly",
       "runtimeExecutable": "D:\\Azisly\\backend\\.venv\\Scripts\\python.exe",
       "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--port", "8000", "--app-dir", "D:\\Azisly\\backend"],
       "cwd": "D:\\Azisly\\backend",
       "port": 8000
     },
     {
-      "name": "azizly-demo",
+      "name": "azisly-demo",
       "runtimeExecutable": "D:\\Azisly\\backend\\.venv\\Scripts\\python.exe",
       "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--port", "8001", "--app-dir", "D:\\Azisly\\backend"],
       "cwd": "D:\\Azisly\\backend",
       "env": {
-        "DATABASE_URL": "sqlite:///D:/Azisly/backend/azizly_demo.db",
+        "DATABASE_URL": "sqlite:///D:/Azisly/backend/azisly_demo.db",
         "STORAGE_DIR": "D:\\Azisly\\backend\\storage_demo",
         "PUBLIC_APP_URL": "http://localhost:8001",
         "EMAIL_MODE": "simulation",

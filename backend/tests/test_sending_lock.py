@@ -68,7 +68,7 @@ def test_allowlist_only_reaches_test_inboxes(smtp_configured, monkeypatch):
     assert r3.status == r4.status == "sent" and r3.mode == "test_allowlist"
     assert [m["To"] for m in FakeSMTP.sent] == ["owner@example.org", "tester.student@example.net"]
     assert [a.get_filename() for a in FakeSMTP.sent[0].iter_attachments()] == ["Rashmi_BDM_Leads.xlsx"]
-    assert all(m["X-Azizly-Tenant"] is None and m["X-Azizly-Test-Delivered"] is None for m in FakeSMTP.sent)
+    assert all(m["X-Azisly-Tenant"] is None and m["X-Azisly-Test-Delivered"] is None for m in FakeSMTP.sent)
 
 
 def test_allowlist_needs_password(smtp_configured, monkeypatch):

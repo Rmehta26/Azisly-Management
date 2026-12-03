@@ -1,4 +1,4 @@
-const TOKEN_KEY = 'azizly_token'
+const TOKEN_KEY = 'azisly_token'
 
 export function getToken() {
   try { return localStorage.getItem(TOKEN_KEY) } catch { return null }

@@ -1,5 +1,5 @@
 """Load SYNTHETIC demo data into the local dev server (http://localhost:8000) for click-testing.
-Never run against production. Delete backend/azizly_dev.db to start clean.
+Never run against production. Delete backend/azisly_dev.db to start clean.
 Run: python scripts/demo_data.py"""
 import sys
 import tempfile

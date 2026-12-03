@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-_TMP = Path(tempfile.mkdtemp(prefix="azizly_test_"))
+_TMP = Path(tempfile.mkdtemp(prefix="azisly_test_"))
 os.environ.update({
     "DATABASE_URL": os.environ.get("TEST_DATABASE_URL", f"sqlite:///{(_TMP / 'test.db').as_posix()}"),
     "STORAGE_DIR": str(_TMP / "storage"),
     "SECRET_KEY": "test-secret-key-not-for-production-0123456789",
-    "SEED_ADMIN_EMAIL": "admin@azizly.local",
+    "SEED_ADMIN_EMAIL": "admin@azisly.local",
     "SEED_ADMIN_PASSWORD": "Test-Admin-Pass-1",
     "SEED_EMPLOYEE_PASSWORD": "Test-Employee-Pass-1",
     "EMAIL_MODE": "simulation",
@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
 
-ADMIN = ("admin@azizly.local", "Test-Admin-Pass-1")
+ADMIN = ("admin@azisly.local", "Test-Admin-Pass-1")
 EMP_PASS = "Test-Employee-Pass-1"
 
 

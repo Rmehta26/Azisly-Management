@@ -41,7 +41,7 @@ def build_message(to: str, subject: str, body: str, attachments: list[Attachment
     msg["From"] = formataddr((s.email_from_name, s.email_from_address))
     msg["To"] = to
     msg["Subject"] = subject
-    domain = s.email_from_address.split("@")[-1] or "azizly.local"
+    domain = s.email_from_address.split("@")[-1] or "azisly.local"
     msg["Message-ID"] = make_msgid(domain=domain)
     for k, v in (headers or {}).items():
         msg[k] = v
@@ -65,8 +65,8 @@ def send_email(to: str, subject: str, body: str, attachments: list[Attachment] |
     if mode == "test_allowlist":
         # Test lock: really deliver only to allowed test inboxes; everyone else is never contacted.
         if (to or "").strip().lower() in s.test_allowlist:
-            _write_outbox(msg, tenant_id, extra={"X-Azizly-Test-Delivered": "yes"})
-            del msg["X-Azizly-Tenant"], msg["X-Azizly-Test-Delivered"]  # internal markers stay internal
+            _write_outbox(msg, tenant_id, extra={"X-Azisly-Test-Delivered": "yes"})
+            del msg["X-Azisly-Tenant"], msg["X-Azisly-Test-Delivered"]  # internal markers stay internal
             res = _smtp_send(msg)
             res.mode = "test_allowlist"
             return res
@@ -82,7 +82,7 @@ def send_email(to: str, subject: str, body: str, attachments: list[Attachment] |
 def _write_outbox(msg: EmailMessage, tenant_id: int | None, extra: dict | None = None) -> Path:
     s = get_settings()
     if tenant_id is not None:  # internal marker so the Test Outbox only shows a company its own messages
-        msg["X-Azizly-Tenant"] = str(tenant_id)
+        msg["X-Azisly-Tenant"] = str(tenant_id)
     for k, v in (extra or {}).items():
         msg[k] = v
     outbox = Path(s.storage_dir) / "outbox"

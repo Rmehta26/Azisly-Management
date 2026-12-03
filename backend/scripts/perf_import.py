@@ -8,7 +8,7 @@ import tempfile
 import time
 from pathlib import Path
 
-tmp = Path(tempfile.mkdtemp(prefix="azizly_perf_"))
+tmp = Path(tempfile.mkdtemp(prefix="azisly_perf_"))
 os.environ["DATABASE_URL"] = os.environ.get("PERF_DATABASE_URL") or f"sqlite:///{(tmp / 'perf.db').as_posix()}"
 os.environ["STORAGE_DIR"] = str(tmp / "storage")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

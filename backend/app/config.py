@@ -12,8 +12,8 @@ class Settings(BaseSettings):
 
     app_name: str = "Azisly.ai Sales Platform"
     environment: str = "development"  # development | production
-    # PostgreSQL in production, e.g. postgresql+psycopg://user:pass@host:5432/azizly
-    database_url: str = f"sqlite:///{(BASE_DIR / 'azizly_dev.db').as_posix()}"
+    # PostgreSQL in production, e.g. postgresql+psycopg://user:pass@host:5432/azisly
+    database_url: str = f"sqlite:///{(BASE_DIR / 'azisly_dev.db').as_posix()}"
     secret_key: str = "dev-only-change-me"
     access_token_minutes: int = 60 * 12
     cors_origins: str = "http://localhost:5173"
@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     # Seed data (first tenant)
     seed_tenant_name: str = "Azisly.ai"
     seed_tenant_slug: str = "azisly"
-    seed_admin_email: str = "admin@azizly.local"
+    seed_admin_email: str = "admin@azisly.local"
     seed_admin_password: str = ""
     seed_employee_password: str = ""
 
@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     smtp_username: str = ""
     smtp_password: str = ""
     smtp_use_tls: bool = True
-    email_from_address: str = "noreply@azizly.local"
+    email_from_address: str = "noreply@azisly.local"
     email_from_name: str = "Azisly.ai Team"
     public_app_url: str = "http://localhost:5173"
 

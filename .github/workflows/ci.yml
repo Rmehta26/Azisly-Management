@@ -11,8 +11,8 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_DB: azizly_test
-          POSTGRES_USER: azizly
+          POSTGRES_DB: azisly_test
+          POSTGRES_USER: azisly
           POSTGRES_PASSWORD: ci-only-password
         ports: ["5432:5432"]
         options: --health-cmd pg_isready --health-interval 5s --health-retries 10
@@ -32,7 +32,7 @@ jobs:
       - name: Tests (PostgreSQL)
         working-directory: backend
         env:
-          TEST_DATABASE_URL: postgresql+psycopg://azizly:ci-only-password@localhost:5432/azizly_test
+          TEST_DATABASE_URL: postgresql+psycopg://azisly:ci-only-password@localhost:5432/azisly_test
         run: pytest -q
 
   frontend:
@@ -49,4 +49,4 @@ jobs:
     needs: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t azizly:ci .
+      - run: docker build -t azisly:ci .
