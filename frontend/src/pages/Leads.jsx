@@ -24,10 +24,11 @@ export default function Leads() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="h1">{isEmp ? 'My Leads' : 'Lead Management'}</h1>
+        <h1 className="h1">{isEmp ? 'My Leads' : 'Leads'}</h1>
         <div className="flex flex-wrap gap-2">
           <button className="btn-secondary" onClick={() => download('/leads/export', { course_id: applied.course_id, status: applied.status })}>Export to Excel</button>
           <button className="btn" onClick={() => setUpload(true)}>Upload updated Excel</button>
+          {!isEmp && <Link className="btn-secondary" to="/assignment">Assign / reassign leads</Link>}
         </div>
       </div>
       {upload && <ExcelUpdateModal onClose={() => setUpload(false)} onApplied={() => list.reload()} />}
@@ -138,7 +139,7 @@ export function LeadModal({ id, onClose }) {
           <div><span className="label">Lead</span>{l.lead_code}</div>
           <div><span className="label">Status</span><Badge value={l.status} /></div>
           <div><span className="label">Owner</span>{l.assigned_employee_name || 'Unassigned'}</div>
-          <div><span className="label">Student profile</span><Link className="text-brand-600" to={`/crm/${l.student_id}`}>Open CRM profile</Link></div>
+          <div><span className="label">Student profile</span><Link className="text-brand-600" to={`/crm/${l.student_id}`}>Open student profile</Link></div>
           <div><span className="label">Email</span>{l.email || '—'}</div><div><span className="label">Phone</span>{l.mobile || '—'}</div>
           <div><span className="label">Qualification</span>{l.qualification} · {l.passing_year || 'Unknown'}</div><div><span className="label">College</span>{l.college || '—'}</div>
         </div>

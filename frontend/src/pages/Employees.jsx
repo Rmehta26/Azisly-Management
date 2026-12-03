@@ -25,7 +25,7 @@ export default function Employees() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="h1">Employee Management</h1>
+        <h1 className="h1">Team</h1>
         {isAdmin && <button className="btn" onClick={() => setEdit({ full_name: '', company_email: '', department: 'Sales', designation: 'Sales Executive', role: 'employee', password: '' })}>Add employee</button>}
       </div>
       <Notice tone="amber">Company emails are initial configuration data. Mark each as verified once confirmed — assignment notifications are sent to these addresses.</Notice>

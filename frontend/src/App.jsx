@@ -14,32 +14,25 @@ import Campaigns from './pages/Campaigns'
 import Crm from './pages/Crm'
 import FollowUps from './pages/FollowUps'
 import Analytics from './pages/Analytics'
-import Integrations from './pages/Integrations'
 import Settings from './pages/Settings'
 import Outreach from './pages/Outreach'
-import Outbox from './pages/Outbox'
 
 const AuthCtx = createContext(null)
 export const useAuth = () => useContext(AuthCtx)
 
+// One menu item per job. Related pages are reached from inside these (e.g. Import from Students,
+// Assign/Reassign from Leads, Integrations & Test Outbox as Settings tabs).
 const NAV = [
   { to: '/', label: 'Dashboard', roles: ['admin', 'manager', 'employee'] },
   { to: '/outreach', label: 'Course Outreach', roles: ['admin', 'manager'] },
-  { to: '/students', label: 'Student Database', roles: ['admin', 'manager'] },
-  { to: '/imports', label: 'Data Import', roles: ['admin', 'manager'] },
-  { to: '/courses', label: 'Course Management', roles: ['admin', 'manager'] },
-  { to: '/jobs', label: 'Job Posting', roles: ['admin', 'manager'] },
-  { to: '/leads', label: 'Lead Management', roles: ['admin', 'manager', 'employee'], employeeLabel: 'My Leads' },
-  { to: '/assignment', label: 'Lead Assignment', roles: ['admin', 'manager'] },
-  { to: '/employees', label: 'Employee Management', roles: ['admin', 'manager'] },
-  { to: '/campaigns', label: 'Campaign Management', roles: ['admin', 'manager'] },
-  { to: '/email', label: 'Email Automation', roles: ['admin', 'manager'] },
-  { to: '/whatsapp', label: 'WhatsApp Automation', roles: ['admin', 'manager'] },
-  { to: '/crm', label: 'CRM', roles: ['admin', 'manager', 'employee'] },
-  { to: '/follow-ups', label: 'Follow-up Management', roles: ['admin', 'manager', 'employee'] },
-  { to: '/analytics', label: 'Analytics & Reports', roles: ['admin', 'manager'] },
-  { to: '/integrations', label: 'Integrations', roles: ['admin', 'manager'] },
-  { to: '/outbox', label: 'Test Outbox', roles: ['admin', 'manager'] },
+  { to: '/students', label: 'Students', roles: ['admin', 'manager'] },
+  { to: '/leads', label: 'Leads', roles: ['admin', 'manager', 'employee'], employeeLabel: 'My Leads' },
+  { to: '/follow-ups', label: 'Follow-ups', roles: ['admin', 'manager', 'employee'] },
+  { to: '/campaigns', label: 'Campaigns', roles: ['admin', 'manager'] },
+  { to: '/courses', label: 'Courses', roles: ['admin', 'manager'] },
+  { to: '/employees', label: 'Team', roles: ['admin', 'manager'] },
+  { to: '/analytics', label: 'Reports', roles: ['admin', 'manager'] },
+  { to: '/jobs', label: 'Jobs', roles: ['admin', 'manager'] },
   { to: '/settings', label: 'Settings', roles: ['admin', 'manager', 'employee'] },
 ]
 
@@ -52,7 +45,7 @@ function TestModeBanner() {
       TEST MODE · {live
         ? <>emails are delivered only to {sending.allowed_test_recipients.join(' and ')}; nobody else is contacted</>
         : <>no emails or WhatsApp messages leave this computer</>}
-      {user.role !== 'employee' && <> · <NavLink to="/outbox" className="underline">see Test Outbox</NavLink></>}
+      {user.role !== 'employee' && <> · <NavLink to="/settings?tab=outbox" className="underline">see Test Outbox</NavLink></>}
     </div>
   )
 }
@@ -126,7 +119,6 @@ export default function App() {
       <Routes>
         <Route path="/login" element={auth.user ? <Navigate to="/" /> : <Login />} />
         <Route path="/" element={<Protected><Dashboard /></Protected>} />
-        <Route path="/outbox" element={<Protected roles={M}><Outbox /></Protected>} />
         <Route path="/outreach" element={<Protected roles={M}><Outreach /></Protected>} />
         <Route path="/students" element={<Protected roles={M}><Students /></Protected>} />
         <Route path="/imports" element={<Protected roles={M}><Imports /></Protected>} />
@@ -136,14 +128,16 @@ export default function App() {
         <Route path="/assignment" element={<Protected roles={M}><Assignment /></Protected>} />
         <Route path="/employees" element={<Protected roles={M}><Employees /></Protected>} />
         <Route path="/campaigns" element={<Protected roles={M}><Campaigns /></Protected>} />
-        <Route path="/email" element={<Protected roles={M}><Campaigns channel="email" /></Protected>} />
-        <Route path="/whatsapp" element={<Protected roles={M}><Campaigns channel="whatsapp" /></Protected>} />
-        <Route path="/crm" element={<Protected><Crm /></Protected>} />
         <Route path="/crm/:studentId" element={<Protected><Crm /></Protected>} />
         <Route path="/follow-ups" element={<Protected><FollowUps /></Protected>} />
         <Route path="/analytics" element={<Protected roles={M}><Analytics /></Protected>} />
-        <Route path="/integrations" element={<Protected roles={M}><Integrations /></Protected>} />
         <Route path="/settings" element={<Protected><Settings /></Protected>} />
+        {/* old addresses from the previous menu forward to where those features live now */}
+        <Route path="/email" element={<Navigate to="/campaigns" replace />} />
+        <Route path="/whatsapp" element={<Navigate to="/campaigns" replace />} />
+        <Route path="/crm" element={<Navigate to={auth.user?.role === 'employee' ? '/leads' : '/students'} replace />} />
+        <Route path="/integrations" element={<Navigate to="/settings?tab=integrations" replace />} />
+        <Route path="/outbox" element={<Navigate to="/settings?tab=outbox" replace />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </AuthCtx.Provider>

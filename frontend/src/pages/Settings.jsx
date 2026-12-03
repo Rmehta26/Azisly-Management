@@ -1,17 +1,45 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, fmtDate } from '../api'
 import { useAuth } from '../App'
 import { ErrorBox, Field, Notice, useAsync } from '../components/ui'
+import Integrations from './Integrations'
+import Outbox from './Outbox'
+
+const TABS = [
+  { key: 'general', label: 'General' },
+  { key: 'integrations', label: 'Integrations & Mergo' },
+  { key: 'outbox', label: 'Test Outbox' },
+]
 
 export default function Settings() {
   const { user } = useAuth()
+  const [params, setParams] = useSearchParams()
+  const isStaff = user.role !== 'employee'
+  const tab = isStaff && TABS.some((t) => t.key === params.get('tab')) ? params.get('tab') : 'general'
   return (
     <div className="space-y-4">
-      <h1 className="h1">Settings</h1>
-      {user.role !== 'employee' && <TenantSettings readOnly={user.role !== 'admin'} />}
-      {user.role !== 'employee' && <WhatsAppTemplates readOnly={user.role !== 'admin'} />}
-      <Password />
-      {user.role === 'admin' && <Audit />}
+      {isStaff && (
+        <div className="flex flex-wrap gap-1 border-b border-slate-200">
+          {TABS.map((t) => (
+            <button key={t.key} onClick={() => setParams(t.key === 'general' ? {} : { tab: t.key })}
+              className={`-mb-px rounded-t-lg border px-4 py-2 text-sm font-medium ${tab === t.key ? 'border-slate-200 border-b-white bg-white text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {tab === 'integrations' && <Integrations />}
+      {tab === 'outbox' && <Outbox />}
+      {tab === 'general' && (
+        <>
+          <h1 className="h1">Settings</h1>
+          {isStaff && <TenantSettings readOnly={user.role !== 'admin'} />}
+          {isStaff && <WhatsAppTemplates readOnly={user.role !== 'admin'} />}
+          <Password />
+          {user.role === 'admin' && <Audit />}
+        </>
+      )}
     </div>
   )
 }

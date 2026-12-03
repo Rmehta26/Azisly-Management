@@ -14,7 +14,7 @@ export default function FollowUps() {
   const mark = async (id, s) => { await api(`/follow-ups/${id}`, { method: 'PATCH', body: { status: s } }); list.reload() }
   return (
     <div className="space-y-4">
-      <h1 className="h1">Follow-up Management</h1>
+      <h1 className="h1">Follow-ups</h1>
       <div className="card flex flex-wrap gap-3">
         <Field label="Status"><select className="input" value={status} onChange={(e) => setStatus(e.target.value)}><option value="pending">Pending</option><option value="done">Done</option><option value="cancelled">Cancelled</option><option value="all">All</option></select></Field>
         <Field label="Due"><select className="input" value={due} onChange={(e) => setDue(e.target.value)}><option value="">Any</option><option value="overdue">Overdue</option></select></Field>

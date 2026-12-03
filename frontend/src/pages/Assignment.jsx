@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, download, fmtDate, STATUS_LABELS } from '../api'
 import { Badge, ErrorBox, Field, MultiSelect, Notice, useAsync } from '../components/ui'
 import { EMPTY_FILTERS, StudentFilters, toSpec } from './Students'
@@ -51,7 +52,9 @@ export default function Assignment() {
 
   return (
     <div className="space-y-4">
-      <h1 className="h1">Lead Assignment</h1>
+      <Link to="/leads" className="text-sm text-brand-600">← Leads</Link>
+      <h1 className="h1">Assign &amp; reassign leads</h1>
+      <p className="text-sm text-slate-500">For new outreach use Course Outreach. Use this page to assign existing leads, reassign them, and resend notification emails.</p>
       <div className="card space-y-4">
         <div className="grid gap-3 md:grid-cols-3">
           <Field label="1. Course"><select className="input" value={courseId} onChange={(e) => { setCourseId(e.target.value); setPreview(null) }}>

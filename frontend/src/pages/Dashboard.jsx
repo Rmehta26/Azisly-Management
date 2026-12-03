@@ -1,7 +1,50 @@
+import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, STATUS_LABELS } from '../api'
 import { useAuth } from '../App'
 import { ErrorBox, Stat, useAsync } from '../components/ui'
+
+// Personal lead tiles: used for a sales employee's dashboard and the "My leads" section of selling admins.
+function MyLeadTiles({ o }) {
+  const sb = o.status_breakdown || {}
+  return (
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7">
+      <Stat label="Assigned" value={o.total_course_leads} />
+      <Stat label="New" value={(sb.new || 0) + (sb.not_contacted || 0)} tone="blue" />
+      <Stat label="Contacted" value={(sb.contacted || 0) + (sb.email_sent || 0) + (sb.opened || 0) + (sb.link_clicked || 0) + (sb.responded || 0)} />
+      <Stat label="Interested" value={sb.interested || 0} tone="green" />
+      <Stat label="Follow-ups pending" value={o.pending_follow_ups} tone="amber" hint={o.overdue_follow_ups ? `${o.overdue_follow_ups} overdue` : null} />
+      <Stat label="Converted" value={sb.converted || 0} tone="green" />
+      <Stat label="Lost" value={(sb.lost || 0) + (sb.not_interested || 0)} tone="red" />
+    </div>
+  )
+}
+
+function MyLeadsSection({ mine }) {
+  const rows = mine.courses.filter((c) => c.total_leads > 0)
+  return (
+    <div className="card space-y-3 border-brand-200 bg-brand-50/40">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="h2">My leads</h2>
+          <p className="text-xs text-slate-500">Leads assigned to you as a salesperson</p>
+        </div>
+        <Link className="btn-secondary" to={`/leads?assigned_employee_id=${mine.employee_id}`}>View my leads</Link>
+      </div>
+      <MyLeadTiles o={mine.overview} />
+      {rows.length > 0 ? (
+        <div className="overflow-x-auto">
+          <table className="table">
+            <thead><tr><th>Course</th><th>My leads</th><th>New</th><th>Contacted</th><th>Interested</th><th>Converted</th><th>Lost</th><th>Conv. %</th></tr></thead>
+            <tbody>{rows.map((c) => (
+              <tr key={c.course_id}><td className="font-medium">{c.course_name}</td><td>{c.total_leads}</td><td>{c.new}</td><td>{c.contacted}</td>
+                <td>{c.interested}</td><td>{c.converted}</td><td>{c.lost}</td><td>{c.conversion_rate}%</td></tr>))}</tbody>
+          </table>
+        </div>
+      ) : <p className="text-sm text-slate-500">No leads are assigned to you yet.</p>}
+    </div>
+  )
+}
 
 export default function Dashboard() {
   const { user } = useAuth()
@@ -15,18 +58,10 @@ export default function Dashboard() {
     <div className="space-y-6">
       <div>
         <h1 className="h1">{isEmp ? `Welcome, ${user.full_name}` : 'Dashboard'}</h1>
-        <p className="text-sm text-slate-500">{isEmp ? 'Your assigned leads only' : 'Live figures from the database'}</p>
+        <p className="text-sm text-slate-500">{isEmp ? 'Your assigned leads only' : 'Company-wide figures, live from the database'}</p>
       </div>
       {isEmp ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7">
-          <Stat label="Assigned" value={o.total_course_leads} />
-          <Stat label="New" value={(sb.new || 0) + (sb.not_contacted || 0)} tone="blue" />
-          <Stat label="Contacted" value={(sb.contacted || 0) + (sb.email_sent || 0) + (sb.opened || 0) + (sb.link_clicked || 0) + (sb.responded || 0)} />
-          <Stat label="Interested" value={sb.interested || 0} tone="green" />
-          <Stat label="Follow-ups pending" value={o.pending_follow_ups} tone="amber" hint={o.overdue_follow_ups ? `${o.overdue_follow_ups} overdue` : null} />
-          <Stat label="Converted" value={sb.converted || 0} tone="green" />
-          <Stat label="Lost" value={(sb.lost || 0) + (sb.not_interested || 0)} tone="red" />
-        </div>
+        <MyLeadTiles o={o} />
       ) : (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
           <Stat label="Total students" value={o.total_students?.toLocaleString()} />
@@ -40,6 +75,7 @@ export default function Dashboard() {
           <Stat label="Pending follow-ups" value={o.pending_follow_ups} tone="amber" hint={o.overdue_follow_ups ? `${o.overdue_follow_ups} overdue` : null} />
         </div>
       )}
+      {!isEmp && data.mine && <MyLeadsSection mine={data.mine} />}
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="card">
           <h2 className="h2 mb-3">Course-wise leads</h2>

@@ -11,12 +11,17 @@ router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
 @router.get("/dashboard")
 def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Admin/Manager: whole tenant. Sales employee: only their own leads."""
+    """Admin/Manager: whole tenant (+ "mine" if they are also on the sales team). Sales employee: own leads only."""
     emp = user.employee_id if user.role == "employee" else None
     if user.role == "employee" and not emp:
         emp = -1
-    return {"scope": "employee" if emp else "tenant", "overview": svc.overview(db, user.tenant_id, emp),
-            "courses": svc.course_breakdown(db, user.tenant_id, emp)}
+    out = {"scope": "employee" if emp else "tenant", "overview": svc.overview(db, user.tenant_id, emp),
+           "courses": svc.course_breakdown(db, user.tenant_id, emp)}
+    if user.role != "employee" and user.employee_id:
+        out["mine"] = {"employee_id": user.employee_id,
+                       "overview": svc.overview(db, user.tenant_id, user.employee_id),
+                       "courses": svc.course_breakdown(db, user.tenant_id, user.employee_id)}
+    return out
 
 
 @router.get("/employees")

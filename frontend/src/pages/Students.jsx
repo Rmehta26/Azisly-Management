@@ -75,7 +75,7 @@ export default function Students() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="h1">Student Database</h1>
+        <h1 className="h1">Students</h1>
         <div className="flex flex-wrap gap-2">
           <Link to="/imports" className="btn-secondary">Import students</Link>
           <button className="btn-secondary" onClick={() => setModal('segment')}>Save as segment</button>

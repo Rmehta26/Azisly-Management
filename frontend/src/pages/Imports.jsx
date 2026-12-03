@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, fmtDate } from '../api'
 import { Badge, ErrorBox, Field, Notice, Pager, Stat, useAsync } from '../components/ui'
 
@@ -25,7 +26,8 @@ export default function Imports() {
 
   return (
     <div className="space-y-4">
-      <h1 className="h1">Student Data Import</h1>
+      <Link to="/students" className="text-sm text-brand-600">← Students</Link>
+      <h1 className="h1">Import students</h1>
       <form onSubmit={upload} className="card grid gap-3 md:grid-cols-2 xl:grid-cols-4 xl:items-end">
         <Field label="File (.xlsx, .csv, .pdf — scanned PDFs use OCR)"><input name="file" type="file" accept=".xlsx,.csv,.pdf" className="input" /></Field>
         <Field label="Excel sheet (optional, e.g. Final Sheet)"><input name="sheet" className="input" placeholder="Blank = first sheet" /></Field>

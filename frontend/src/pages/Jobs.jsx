@@ -24,7 +24,7 @@ export default function Jobs() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="h1">Job Posting</h1>
+        <h1 className="h1">Jobs</h1>
         {isAdmin && <button className="btn" onClick={() => setEdit(BLANK)}>New job posting</button>}
       </div>
       <p className="text-sm text-slate-500">Recruitment workflows are kept separate from course sales.</p>

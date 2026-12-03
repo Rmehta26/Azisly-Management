@@ -10,7 +10,7 @@ export default function Analytics() {
   const perf = emp.data?.performance || []
   return (
     <div className="space-y-6">
-      <h1 className="h1">Analytics & Reports</h1>
+      <h1 className="h1">Reports</h1>
       <ErrorBox error={emp.error || asg.error || camp.error} />
       {asg.data && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">

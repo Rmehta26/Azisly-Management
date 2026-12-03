@@ -73,7 +73,7 @@ function Profile({ id }) {
   const s = st.data
   return (
     <div className="space-y-4">
-      <Link to="/crm" className="text-sm text-brand-600">← CRM search</Link>
+      <Link to={user.role === 'employee' ? '/leads' : '/students'} className="text-sm text-brand-600">← Back</Link>
       <div className="card">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div><h1 className="h1">{s.full_name}</h1><div className="text-sm text-slate-500">{s.student_code} · added {fmtDate(s.created_at)} · source {s.data_source || '—'}</div></div>

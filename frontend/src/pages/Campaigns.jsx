@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, download, fmtDate } from '../api'
 import { Badge, ErrorBox, Field, Modal, Notice, Stat, useAsync } from '../components/ui'
 import { EMPTY_FILTERS, StudentFilters, toSpec } from './Students'
@@ -17,8 +18,9 @@ export default function Campaigns({ channel }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="h1">{TITLES[channel] || 'Campaign Management'}</h1>
-        <div className="flex gap-2">
+        <h1 className="h1">{TITLES[channel] || 'Campaigns'}</h1>
+        <div className="flex flex-wrap gap-2">
+          <Link className="btn-secondary" to="/settings?tab=integrations">Import Mergo results</Link>
           <button className="btn-secondary" onClick={async () => { const r = await api('/campaigns/process-queue', { method: 'POST' }); setMsg(`Queue processed: ${r.sent} sent, ${r.simulated} simulated, ${r.failed} failed${r.limit_reached ? ' — daily limit reached' : ''}.`); list.reload(); quota.reload() }}>Run sending queue now</button>
           <button className="btn" onClick={() => setCreate(true)}>New campaign</button>
         </div>

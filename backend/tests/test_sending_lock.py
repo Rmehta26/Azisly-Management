@@ -130,6 +130,31 @@ def test_changed_tenant_code_never_creates_second_company(client, monkeypatch):
     assert r.status_code == 200 and r.json()["tenant"]["id"] == 1
 
 
+def test_selling_admin_sees_my_leads_on_dashboard(client, admin, employees):
+    from .conftest import EMP_PASS, login
+    yid = employees["Yatin"]["id"]
+    as_emp = client.get("/api/analytics/dashboard", headers=login(client, "yatin@azisly.ai", EMP_PASS)).json()
+    assert as_emp["scope"] == "employee" and "mine" not in as_emp
+    assert "mine" not in client.get("/api/analytics/dashboard", headers=admin).json()  # admin not on sales team
+    client.patch(f"/api/employees/{yid}", headers=admin, json={"role": "admin"})
+    try:
+        d = client.get("/api/analytics/dashboard", headers=login(client, "yatin@azisly.ai", EMP_PASS)).json()
+        assert d["scope"] == "tenant" and d["mine"]["employee_id"] == yid
+        assert d["mine"]["overview"]["total_course_leads"] == as_emp["overview"]["total_course_leads"] > 0
+        assert d["mine"]["overview"]["status_breakdown"] == as_emp["overview"]["status_breakdown"]
+        assert d["mine"]["courses"] == as_emp["courses"]
+        assert d["overview"]["total_course_leads"] > d["mine"]["overview"]["total_course_leads"]  # company-wide is bigger
+    finally:
+        client.patch(f"/api/employees/{yid}", headers=admin, json={"role": "employee"})
+
+
+def test_outdated_app_copies_are_told_to_clear_cache(client, admin):
+    old = client.get("/api/auth/me", headers=admin)
+    assert old.headers.get("clear-site-data") == '"cache"'
+    new = client.get("/api/auth/me", headers={**admin, "X-App-Client": "2"})
+    assert "clear-site-data" not in new.headers
+
+
 def test_outbox_api(client, admin, employees):
     from .conftest import EMP_PASS, login
     items = client.get("/api/outbox", headers=admin).json()["items"]

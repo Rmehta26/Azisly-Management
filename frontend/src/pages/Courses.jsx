@@ -28,7 +28,7 @@ export default function Courses() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="h1">Course Management</h1>
+        <h1 className="h1">Courses</h1>
         {isAdmin && <button className="btn" onClick={() => setEdit(BLANK)}>Add course</button>}
       </div>
       <ErrorBox error={err || list.error} />

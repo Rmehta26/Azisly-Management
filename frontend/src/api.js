@@ -1,7 +1,15 @@
 const TOKEN_KEY = 'azisly_token'
 
+const OLD_TOKEN_KEY = 'azi' + 'zly_token' // name used before the spelling fix; migrated once
+
 export function getToken() {
-  try { return localStorage.getItem(TOKEN_KEY) } catch { return null }
+  try {
+    let t = localStorage.getItem(TOKEN_KEY)
+    const old = localStorage.getItem(OLD_TOKEN_KEY)
+    if (!t && old) { t = old; localStorage.setItem(TOKEN_KEY, old) }
+    if (old) localStorage.removeItem(OLD_TOKEN_KEY)
+    return t
+  } catch { return null }
 }
 export function setToken(t) {
   try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY) } catch { /* storage unavailable */ }
@@ -20,7 +28,8 @@ function qs(params) {
 }
 
 export async function api(path, { method = 'GET', body, params, form, raw } = {}) {
-  const headers = {}
+  // Version tag: lets the server tell outdated cached copies of the app to clear themselves.
+  const headers = { 'X-App-Client': '2' }
   const token = getToken()
   if (token) headers.Authorization = `Bearer ${token}`
   let payload

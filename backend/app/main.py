@@ -36,6 +36,16 @@ app = FastAPI(
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
+@app.middleware("http")
+async def clear_outdated_app_cache(request, call_next):
+    """Browsers may hold copies of the app saved before index.html was served with no-cache. Those old copies
+    don't send X-App-Client; telling them to clear their HTTP cache makes the next reload load the current app."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/auth/") and not request.headers.get("x-app-client"):
+        response.headers["Clear-Site-Data"] = '"cache"'
+    return response
+
+
 for r in (auth, students, imports, courses, leads, employees, assignments, campaigns, followups, jobs,
           integrations, analytics, outreach, outbox):
     app.include_router(r.router)
