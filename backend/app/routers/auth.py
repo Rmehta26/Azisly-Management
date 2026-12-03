@@ -52,6 +52,10 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         raise HTTPException(429, "Too many failed login attempts. Try again in 15 minutes.")
     slug = body.tenant or get_settings().seed_tenant_slug
     tenant = db.scalar(select(Tenant).where(Tenant.slug == slug, Tenant.is_active.is_(True)))
+    if tenant is None and not body.tenant:
+        # Single-company install whose code differs from SEED_TENANT_SLUG: use that one company.
+        active = db.scalars(select(Tenant).where(Tenant.is_active.is_(True)).limit(2)).all()
+        tenant = active[0] if len(active) == 1 else None
     user = db.scalar(select(User).where(User.tenant_id == tenant.id, User.email == body.email.strip().lower())) if tenant else None
     if user and user.locked_until and _as_utc(user.locked_until) > now:
         raise HTTPException(429, "Account temporarily locked after repeated failed logins. Try again later "

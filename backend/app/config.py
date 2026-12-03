@@ -33,7 +33,7 @@ class Settings(BaseSettings):
 
     # Seed data (first tenant)
     seed_tenant_name: str = "Azisly.ai"
-    seed_tenant_slug: str = "azizly"
+    seed_tenant_slug: str = "azisly"
     seed_admin_email: str = "admin@azizly.local"
     seed_admin_password: str = ""
     seed_employee_password: str = ""

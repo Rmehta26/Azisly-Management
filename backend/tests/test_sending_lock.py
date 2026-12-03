@@ -115,6 +115,21 @@ def test_startup_never_recreates_renamed_employees_or_courses(client):
         db.commit()
 
 
+def test_changed_tenant_code_never_creates_second_company(client, monkeypatch):
+    """Regression: editing SEED_TENANT_SLUG used to create a second, empty company on restart."""
+    from app.config import get_settings
+    from app.db import SessionLocal
+    from app.models import Tenant
+    from app.seed import seed
+    from .conftest import ADMIN
+    monkeypatch.setattr(get_settings(), "seed_tenant_slug", "renamed-code")
+    with SessionLocal() as db:
+        n = db.query(Tenant).count()
+        assert seed(db) is None and db.query(Tenant).count() == n
+    r = client.post("/api/auth/login", json={"email": ADMIN[0], "password": ADMIN[1]})  # still logs in
+    assert r.status_code == 200 and r.json()["tenant"]["id"] == 1
+
+
 def test_outbox_api(client, admin, employees):
     from .conftest import EMP_PASS, login
     items = client.get("/api/outbox", headers=admin).json()["items"]

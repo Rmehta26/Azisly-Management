@@ -1,4 +1,5 @@
 """Idempotent initial configuration for the first tenant (Azisly.ai). Run: python -m app.seed"""
+import logging
 import secrets
 
 from sqlalchemy import select
@@ -7,6 +8,8 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import Base, SessionLocal, engine
 from .models import Course, Employee, FollowUpRule, Integration, Role, Tenant, User
+
+log = logging.getLogger("azisly.seed")
 from .security import hash_password
 
 # Course details (description, duration, price, eligibility, link) are intentionally left empty:
@@ -28,10 +31,16 @@ def init_db() -> None:
     run_migrations()
 
 
-def seed(db: Session) -> Tenant:
+def seed(db: Session) -> Tenant | None:
     s = get_settings()
     tenant = db.scalar(select(Tenant).where(Tenant.slug == s.seed_tenant_slug))
     if not tenant:
+        if db.scalar(select(Tenant.id).limit(1)):
+            # A company already exists under another code: never create a second (empty) company just because
+            # SEED_TENANT_SLUG was edited. Rename the existing company's slug deliberately instead.
+            log.warning("SEED_TENANT_SLUG=%r matches no company; existing companies left untouched, nothing seeded. "
+                        "Set it to the existing company's code.", s.seed_tenant_slug)
+            return None
         tenant = Tenant(name=s.seed_tenant_name, slug=s.seed_tenant_slug, settings={})
         db.add(tenant)
         db.flush()
@@ -73,4 +82,4 @@ if __name__ == "__main__":
     init_db()
     with SessionLocal() as db:
         t = seed(db)
-        print(f"Seeded tenant '{t.name}' (id={t.id})")
+        print(f"Seeded tenant '{t.name}' (id={t.id})" if t else "No tenant matches SEED_TENANT_SLUG; nothing seeded")
