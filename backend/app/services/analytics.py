@@ -72,7 +72,8 @@ def course_breakdown(db: Session, tenant_id: int, employee_id: int | None = None
                func.sum(case((CourseLead.status == "follow_up_required", 1), else_=0)),
                func.sum(case((CourseLead.status == "converted", 1), else_=0)),
                func.sum(case((CourseLead.status == "lost", 1), else_=0)),
-               func.sum(case((CourseLead.assigned_employee_id.is_(None), 1), else_=0)))
+               # CourseLead.id IS NOT NULL: a course with no leads joins one empty row, which must not count
+               func.sum(case((and_(CourseLead.id.is_not(None), CourseLead.assigned_employee_id.is_(None)), 1), else_=0)))
         .select_from(Course).outerjoin(CourseLead, and_(CourseLead.course_id == Course.id, *scope))
         .where(Course.tenant_id == tenant_id).group_by(Course.id, Course.name, Course.status).order_by(Course.id)
     ).all()

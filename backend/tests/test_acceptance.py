@@ -270,6 +270,8 @@ def test_05_employee_dashboard_privacy(client, admin, employees):
     assert "total_students" not in dash["overview"]
     by_course = {c["course_name"]: c["total_leads"] for c in dash["courses"]}
     assert by_course["AI Corporate Analyst"] == 105 and by_course["CATF"] == 5 and by_course["BDM"] == 0
+    # a course with no leads must not show phantom "unassigned" leads
+    assert all(c["unassigned"] == 0 for c in dash["courses"] if c["total_leads"] == 0)
     # Cannot access Yatin's leads
     yatin_lead = client.get("/api/leads", headers=admin, params={"assigned_employee_id": employees["Yatin"]["id"],
                                                                  "page_size": 1}).json()["items"][0]
