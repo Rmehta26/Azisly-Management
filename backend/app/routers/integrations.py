@@ -182,4 +182,4 @@ def unsubscribe(token: str, db: Session = Depends(get_db)):
                    .values(status="skipped", skip_reason="unsubscribed").execution_options(synchronize_session=False))
         db.commit()
     return "<html><body style='font-family:sans-serif'><h3>You have been unsubscribed.</h3>" \
-           "<p>You will no longer receive marketing emails from Azizly.</p></body></html>"
+           "<p>You will no longer receive marketing emails from Azisly.ai.</p></body></html>"

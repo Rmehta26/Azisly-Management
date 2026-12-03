@@ -37,7 +37,7 @@ export function StudentFilters({ f, setF, courses = [], employees = [] }) {
           <input className="input" placeholder="To" value={f.year_to} onChange={(e) => set('year_to')(e.target.value)} />
         </div>
       </Field>
-      <Field label="Azizly course interest">
+      <Field label="Azisly.ai course interest">
         <MultiSelect options={[...courses.map((c) => ({ value: String(c.id), label: c.name })), { value: 'multiple', label: 'Multiple courses' }, { value: 'not_assigned', label: 'Not assigned' }]}
           value={f.course_interest} onChange={set('course_interest')} />
       </Field>
@@ -79,7 +79,7 @@ export default function Students() {
         <div className="flex flex-wrap gap-2">
           <Link to="/imports" className="btn-secondary">Import students</Link>
           <button className="btn-secondary" onClick={() => setModal('segment')}>Save as segment</button>
-          <button className="btn-secondary" onClick={async () => { const r = await api('/students/export', { method: 'POST', body: { filters: toSpec(applied) }, raw: true }); const b = await r.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'Azizly_Students.xlsx'; a.click() }}>Export to Excel</button>
+          <button className="btn-secondary" onClick={async () => { const r = await api('/students/export', { method: 'POST', body: { filters: toSpec(applied) }, raw: true }); const b = await r.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'Azisly_Students.xlsx'; a.click() }}>Export to Excel</button>
           <button className="btn-secondary" onClick={() => setModal('duplicates')}>Duplicates</button>
           <button className="btn-secondary" onClick={() => setModal('create')}>Add student</button>
         </div>
@@ -143,7 +143,7 @@ function CreateLeadsModal({ courses, selected, spec, total, onClose, onDone }) {
     <Modal title="Create course-specific leads" onClose={onClose}>
       <div className="space-y-3">
         <ErrorBox error={err} />
-        <Field label="Azizly course"><select className="input" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+        <Field label="Azisly.ai course"><select className="input" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
           {courses.filter((c) => c.status === 'active').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
         <Field label="Students">
           <select className="input" value={scope} onChange={(e) => setScope(e.target.value)}>

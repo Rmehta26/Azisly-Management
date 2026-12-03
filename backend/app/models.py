@@ -119,7 +119,7 @@ class Student(TenantMixin, Base):
     mobile: Mapped[str | None] = mapped_column(String(20), nullable=True)  # normalized E.164
     email_valid: Mapped[bool] = mapped_column(Boolean, default=True)
     mobile_valid: Mapped[bool] = mapped_column(Boolean, default=True)
-    # Academic qualification (B.Tech, MBA...) - NOT the Azizly course of interest (see CourseLead)
+    # Academic qualification (B.Tech, MBA...) - NOT the Azisly.ai course of interest (see CourseLead)
     qualification: Mapped[str] = mapped_column(String(30), default="Unknown")
     qualification_raw: Mapped[str | None] = mapped_column(String(255), nullable=True)
     college: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
@@ -165,7 +165,7 @@ class Course(TenantMixin, Base):
 
 
 class CourseLead(TenantMixin, Base):
-    """One student x one Azizly course. Holds the course-specific status and the current owner."""
+    """One student x one Azisly.ai course. Holds the course-specific status and the current owner."""
     __tablename__ = "course_leads"
     __table_args__ = (
         UniqueConstraint("tenant_id", "student_id", "course_id", name="uq_lead_student_course"),

@@ -62,7 +62,7 @@ def test_allowlist_only_reaches_test_inboxes(smtp_configured, monkeypatch):
     r2 = send_email("yatin@azizly.ai", "New Leads Assigned", "Hi", tenant_id=1)
     assert r1.status == r2.status == "simulated" and FakeSMTP.sent == []
     # allow-listed test inboxes: really delivered (case-insensitive), attachments intact, no internal headers
-    r3 = send_email("owner@example.org", "New Leads Assigned to You – BDM – Azizly", "Hello",
+    r3 = send_email("owner@example.org", "New Leads Assigned to You – BDM – Azisly.ai", "Hello",
                     attachments=[Attachment("Rashmi_BDM_Leads.xlsx", b"xlsx")], tenant_id=1)
     r4 = send_email("tester.student@example.net", "BDM", "Hi student", tenant_id=1)
     assert r3.status == r4.status == "sent" and r3.mode == "test_allowlist"

@@ -29,7 +29,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     version="1.0.0",
-    description="Azizly Sales, Course Marketing, Student CRM & Lead Distribution Platform API. "
+    description="Azisly.ai Sales, Course Marketing, Student CRM & Lead Distribution Platform API. "
                 "Interactive docs at /docs, OpenAPI schema at /openapi.json.",
     lifespan=lifespan,
 )
@@ -66,4 +66,5 @@ if _dist.exists():
             # Only serve real files INSIDE the frontend build (blocks ../ path traversal to .env, databases...)
             if f.is_relative_to(_dist_root) and f.is_file():
                 return FileResponse(f)
-        return FileResponse(_dist_root / "index.html")
+        # no-cache: browsers always re-check the page, so users get new versions right after an update
+        return FileResponse(_dist_root / "index.html", headers={"Cache-Control": "no-cache"})

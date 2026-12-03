@@ -1,4 +1,4 @@
-# Azizly – Sales, Course Marketing, Student CRM & Lead Distribution Platform
+# Azisly.ai – Sales, Course Marketing, Student CRM & Lead Distribution Platform
 
 FastAPI + PostgreSQL + Celery/Redis backend and a React (Vite, Tailwind, Recharts) frontend.
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/API.md](docs/API.md) and [PROGRESS.md](PROGRESS.md).
@@ -17,7 +17,7 @@ copy .env.example .env      # then set SECRET_KEY, SEED_ADMIN_PASSWORD, SEED_EMP
 
 - Uses SQLite (`backend/azizly_dev.db`) unless `DATABASE_URL` points to PostgreSQL.
 - Background jobs run in-process when `REDIS_URL` is empty, so no Redis is needed for development.
-- On first start the database is created and seeded: tenant Azizly, the admin user, courses BDM /
+- On first start the database is created and seeded: tenant Azisly.ai, the admin user, courses BDM /
   AI Corporate Analyst / CATF (details left blank for Admin to fill in), employees Rashmi, Yatin, Ashna, Shrijan
   with logins (password = `SEED_EMPLOYEE_PASSWORD`), and two default follow-up rules.
 - API docs: http://localhost:8000/docs

@@ -1,4 +1,4 @@
-# Azizly Platform – REST API Reference
+# Azisly.ai Platform – REST API Reference
 
 Generated from the live OpenAPI schema (`python backend/scripts/gen_api_docs.py`).
 Interactive documentation: `/docs` (Swagger UI) and `/redoc`. Raw schema: `/openapi.json`.

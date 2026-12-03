@@ -10,7 +10,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=str(BASE_DIR / ".env"), extra="ignore")
 
-    app_name: str = "Azizly Sales Platform"
+    app_name: str = "Azisly.ai Sales Platform"
     environment: str = "development"  # development | production
     # PostgreSQL in production, e.g. postgresql+psycopg://user:pass@host:5432/azizly
     database_url: str = f"sqlite:///{(BASE_DIR / 'azizly_dev.db').as_posix()}"
@@ -32,7 +32,7 @@ class Settings(BaseSettings):
         return self.celery_broker_url or self.redis_url
 
     # Seed data (first tenant)
-    seed_tenant_name: str = "Azizly"
+    seed_tenant_name: str = "Azisly.ai"
     seed_tenant_slug: str = "azizly"
     seed_admin_email: str = "admin@azizly.local"
     seed_admin_password: str = ""
@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_use_tls: bool = True
     email_from_address: str = "noreply@azizly.local"
-    email_from_name: str = "Azizly Team"
+    email_from_name: str = "Azisly.ai Team"
     public_app_url: str = "http://localhost:5173"
 
     # WhatsApp Business Cloud API: "simulation" or "production"

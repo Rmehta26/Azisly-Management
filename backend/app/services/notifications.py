@@ -17,10 +17,10 @@ from .email_provider import Attachment, send_email
 from .excel_export import leads_workbook, safe_filename
 from .tenant_settings import get_tenant_settings
 
-SUBJECT_TPL = "New Leads Assigned to You – {course_name} – Azizly"
+SUBJECT_TPL = "New Leads Assigned to You – {course_name} – Azisly.ai"
 BODY_TPL = """Hello {employee_name},
 
-New leads have been assigned to you by the Azizly Admin.
+New leads have been assigned to you by the Azisly.ai Admin.
 
 Assignment Details:
 
@@ -32,11 +32,11 @@ Assignment Details:
 {course_breakdown}
 The attached Excel file contains the complete details of your assigned students.
 
-Please log in to the Azizly CRM dashboard to view your leads, update their statuses, contact students, and manage follow-ups.
+Please log in to the Azisly.ai CRM dashboard to view your leads, update their statuses, contact students, and manage follow-ups.
 {dashboard_url}
 
 Regards,
-Azizly Team
+Azisly.ai Team
 """
 
 RETRY_BACKOFF_MIN = [1, 5, 15]
@@ -71,7 +71,7 @@ def create_batch_notifications(db: Session, batch_id: int) -> list[int]:
         groups[(a.employee_id, key_course)].append(a)
 
     admin = db.get(User, batch.created_by) if batch.created_by else None
-    admin_name = admin.full_name if admin else "Azizly Admin"
+    admin_name = admin.full_name if admin else "Azisly.ai Admin"
     created_ids: list[int] = []
     for (emp_id, course_id), group in groups.items():
         key = f"batch:{batch_id}:emp:{emp_id}:course:{course_id or 'all'}"

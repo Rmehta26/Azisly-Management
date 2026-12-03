@@ -14,7 +14,7 @@ from ..models import LEAD_STATUS_LABELS, CourseLead
 LEAD_COLUMNS = [
     "Lead ID", "Student ID", "Student Name", "Email Address", "Contact Number",
     "Academic Qualification", "Passing Batch", "College", "Location", "Skills",
-    "Azizly Course Assigned", "Lead Status", "Interest Level", "Assigned Employee",
+    "Azisly.ai Course Assigned", "Lead Status", "Interest Level", "Assigned Employee",
     "Assignment Date", "Last Contacted", "Next Follow-up",
 ]
 

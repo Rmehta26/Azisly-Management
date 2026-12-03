@@ -95,7 +95,7 @@ function Profile({ id }) {
         </dl>
       </div>
       <div className="card overflow-x-auto">
-        <h2 className="h2 mb-2">Azizly course leads</h2>
+        <h2 className="h2 mb-2">Azisly.ai course leads</h2>
         <table className="table">
           <thead><tr><th>Lead</th><th>Course</th><th>Status</th><th>Interest</th><th>Owner</th><th>Last contacted</th><th>Next follow-up</th><th>Converted</th><th /></tr></thead>
           <tbody>{s.leads.map((l) => <tr key={l.id}><td>{l.lead_code}</td><td className="font-medium">{l.course_name}</td><td><Badge value={l.status} /></td><td>{l.interest_level || '—'}</td><td>{l.assigned_employee_name || 'Unassigned'}</td><td>{fmtDate(l.last_contacted_at)}</td><td>{fmtDate(l.next_follow_up_at)}</td><td>{fmtDate(l.converted_at)}</td><td><button className="btn-secondary" onClick={() => setLead(l.id)}>Manage</button></td></tr>)}</tbody>

@@ -41,7 +41,7 @@ export default function Leads() {
       <div className="card overflow-x-auto">
         <ErrorBox error={list.error} />
         <table className="table">
-          <thead><tr><th>Student</th><th>Email</th><th>Phone</th><th>Qualification</th><th>Batch</th><th>Azizly course</th><th>Status</th>{!isEmp && <th>Owner</th>}<th>Assigned</th><th>Last contacted</th><th>Next follow-up</th></tr></thead>
+          <thead><tr><th>Student</th><th>Email</th><th>Phone</th><th>Qualification</th><th>Batch</th><th>Azisly.ai course</th><th>Status</th>{!isEmp && <th>Owner</th>}<th>Assigned</th><th>Last contacted</th><th>Next follow-up</th></tr></thead>
           <tbody>
             {(list.data?.items || []).map((l) => (
               <tr key={l.id} className="cursor-pointer hover:bg-slate-50" onClick={() => setOpen(l.id)}>

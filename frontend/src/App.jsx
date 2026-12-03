@@ -65,7 +65,7 @@ function Layout({ children }) {
     <div className="min-h-screen md:flex">
       <aside className={`${open ? 'block' : 'hidden'} md:block w-full md:w-60 shrink-0 bg-brand-900 text-slate-100 md:min-h-screen`}>
         <div className="px-4 py-4">
-          <div className="text-lg font-bold">Azizly CRM</div>
+          <div className="text-lg font-bold">Azisly.ai CRM</div>
           <div className="text-xs text-slate-300">{tenant?.name}</div>
         </div>
         <nav className="px-2 pb-4">

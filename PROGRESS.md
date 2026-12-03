@@ -32,7 +32,7 @@ Test runs (2026-11-30): **84 passed on SQLite** and **84 passed on PostgreSQL** 
 | Module | Status | Notes |
 |---|---|---|
 | Auth (JWT, bcrypt), RBAC (admin/manager/employee), audit log | ✅ | |
-| Multi-tenant data model (tenant_id everywhere, Azizly seeded) | ✅ | tenant self-signup/billing not built (out of scope) |
+| Multi-tenant data model (tenant_id everywhere, Azisly.ai seeded) | ✅ | tenant self-signup/billing not built (out of scope) |
 | Student database: search, filters, export, bulk update, duplicates | ✅ | |
 | Import: Excel/CSV/PDF tables, mapping, normalization, validation, preview, correction, batched commit, original file kept | ✅ | |
 | Import: OCR for scanned PDFs | 🟨 | Code path implemented; needs the Tesseract binary (included in Docker image). Not tested. |

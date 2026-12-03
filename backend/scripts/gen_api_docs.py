@@ -14,7 +14,7 @@ for path, ops in spec["paths"].items():
     for method, op in ops.items():
         groups[(op.get("tags") or ["other"])[0]].append((path, method.upper(), op))
 
-out = ["# Azizly Platform – REST API Reference", "",
+out = ["# Azisly.ai Platform – REST API Reference", "",
        "Generated from the live OpenAPI schema (`python backend/scripts/gen_api_docs.py`).",
        "Interactive documentation: `/docs` (Swagger UI) and `/redoc`. Raw schema: `/openapi.json`.", "",
        "Authentication: `POST /api/auth/login` returns a bearer token; send `Authorization: Bearer <token>`.",

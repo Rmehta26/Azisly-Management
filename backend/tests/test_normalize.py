@@ -23,7 +23,7 @@ def test_qualification(raw, expected):
 @pytest.mark.parametrize("raw,expected", [
     ("2023", 2023), (2023, 2023), (2023.0, 2023), ("2023.0", 2023), ("Batch 2019-2023", 2023),
     ("2020 - 2024", 2024), ("2023-24", None), ("Class of 2024", 2024),
-    # Real-world formats from the Azizly data collection sheet
+    # Real-world formats from the Azisly.ai data collection sheet
     ("Passout 2025", 2025), ("Passout 2026 (2025 Assessment)", 2026), ("2026 Passout (2022 Admission)", 2026),
     ("Passout 2027 (Batch 2023-27)", 2027), ("1st Year (Batch 2023-27)", 2027), ("Admission 2024 (Batch 2024-28)", 2028),
     ("3rd Year (Div A, Batch 2022-26)", 2026), ("Graduated 2020 (MIB 2023-25)", 2025), ("2022(Pass out)", 2022),

@@ -87,7 +87,7 @@ def _export(db: Session, user: User, spec: dict) -> Response:
         selectinload(Student.leads).selectinload(CourseLead.course),
         selectinload(Student.leads).selectinload(CourseLead.assigned_employee)).order_by(Student.id)).all()
     cols = ["Student ID", "Full Name", "Email", "Mobile", "Academic Qualification", "Qualification (raw)",
-            "Passing Batch", "College", "Location", "Skills", "Data Source", "Azizly Course Interests",
+            "Passing Batch", "College", "Location", "Skills", "Data Source", "Azisly.ai Course Interests",
             "Lead Statuses", "Assigned Employees", "Email Opt-in", "WhatsApp Opt-in", "Date Added"]
     data = [[s.student_code, s.full_name, s.email or "", s.mobile or "", s.qualification, s.qualification_raw or "",
              s.passing_year or "Unknown", s.college or "", s.location or "", s.skills or "", s.data_source or "",
@@ -99,7 +99,7 @@ def _export(db: Session, user: User, spec: dict) -> Response:
     db.commit()
     return Response(table_workbook("Students", cols, data),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": 'attachment; filename="Azizly_Students.xlsx"'})
+                    headers={"Content-Disposition": 'attachment; filename="Azisly_Students.xlsx"'})
 
 
 @router.get("/export")

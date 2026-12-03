@@ -50,7 +50,7 @@ export default function Outreach() {
     if (!course) return
     setSubject(course.email_subject || `{{student_name}}, explore the ${course.name} programme`)
     // Default avoids {{college_name}} / {{passing_year}}: many records don't have them, which would leave gaps.
-    setBody(course.email_body || `Hi {{student_name}},\n\nWe'd like to introduce you to the ${course.name} programme at Azizly.\n\nLearn more and apply: {{course_link}}\n\nRegards,\nAzizly Team`)
+    setBody(course.email_body || `Hi {{student_name}},\n\nWe'd like to introduce you to the ${course.name} programme at Azisly.ai.\n\nLearn more and apply: {{course_link}}\n\nRegards,\nAzisly.ai Team`)
     if (course.whatsapp_template) setWa((w) => ({ ...w, template: course.whatsapp_template, language: course.whatsapp_language || 'en', params: (course.whatsapp_params || []).join(', ') }))
     setPreview(null)
   }, [courseId]) // eslint-disable-line react-hooks/exhaustive-deps

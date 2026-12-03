@@ -1,4 +1,4 @@
-# Azure deployment for the Azizly platform (Azure CLI, PowerShell).
+# Azure deployment for the Azisly.ai platform (Azure CLI, PowerShell).
 # Prerequisites: Azure CLI installed (`winget install Microsoft.AzureCLI`), `az login` done.
 # The image is built in the cloud by Azure Container Registry - Docker is NOT needed on this PC.
 #

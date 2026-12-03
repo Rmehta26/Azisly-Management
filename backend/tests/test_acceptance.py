@@ -180,7 +180,7 @@ def _check_notification(client, admin, emp_name, expected_email, course_name, ex
     notifs = client.get("/api/assignments/notifications", headers=admin, params={"employee_id": emp_id}).json()
     n = next(n for n in notifs if n["course_name"] == course_name and n["lead_count"] == expected_count)
     assert n["recipient_email"] == expected_email
-    assert n["subject"] == f"New Leads Assigned to You – {course_name} – Azizly"
+    assert n["subject"] == f"New Leads Assigned to You – {course_name} – Azisly.ai"
     assert f"Total Leads Assigned: {expected_count}" in n["body"] and f"Hello {emp_name}," in n["body"]
     assert f"Course: {course_name}" in n["body"]
     # Simulation mode: clearly NOT reported as sent
@@ -192,12 +192,12 @@ def _check_notification(client, admin, emp_name, expected_email, course_name, ex
     ws = wb[wb.sheetnames[0]]
     header = [c.value for c in ws[1]]
     for col in ["Lead ID", "Student ID", "Student Name", "Email Address", "Contact Number", "Academic Qualification",
-                "Passing Batch", "College", "Azizly Course Assigned", "Lead Status", "Assigned Employee",
+                "Passing Batch", "College", "Azisly.ai Course Assigned", "Lead Status", "Assigned Employee",
                 "Assignment Date", "Last Contacted", "Next Follow-up"]:
         assert col in header
     data = list(ws.iter_rows(min_row=2, values_only=True))
     assert len(data) == expected_count
-    emp_col, course_col = header.index("Assigned Employee"), header.index("Azizly Course Assigned")
+    emp_col, course_col = header.index("Assigned Employee"), header.index("Azisly.ai Course Assigned")
     assert all(r[emp_col] == emp_name and r[course_col] == course_name for r in data)  # only their leads
     # The .eml in the outbox carries the same attachment
     with SessionLocal() as db:

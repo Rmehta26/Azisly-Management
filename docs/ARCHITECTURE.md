@@ -36,7 +36,7 @@ React (Vite + Tailwind + Recharts)  ──HTTPS/JSON──▶  FastAPI (REST, JW
 
 ## Key design decisions
 
-**Academic qualification vs Azizly course interest.** `students.qualification` holds the degree. Course interest is
+**Academic qualification vs Azisly.ai course interest.** `students.qualification` holds the degree. Course interest is
 the existence of a `course_leads` row (student × course). A student can have several course leads, each with its own
 status, owner and conversion date.
 
@@ -59,7 +59,7 @@ attempts. Admins can resend and download the file.
 the UI labels it "not delivered". The platform never records `sent` unless the provider accepted the message.
 
 **Multi-tenancy.** Each tenant has its own rows in every table, and every query filters on the authenticated
-user's `tenant_id`. Users are unique per tenant. Azizly is seeded as the first tenant. Billing is out of scope.
+user's `tenant_id`. Users are unique per tenant. Azisly.ai is seeded as the first tenant. Billing is out of scope.
 
 **Scale (70k+ students).** Imports are staged and committed in 1–2k row chunks with savepoints, so a bad row is
 logged and doesn't abort the import. Indexes cover tenant + qualification + batch, mobile, college, location,

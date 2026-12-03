@@ -1,4 +1,4 @@
-"""Idempotent initial configuration for the first tenant (Azizly). Run: python -m app.seed"""
+"""Idempotent initial configuration for the first tenant (Azisly.ai). Run: python -m app.seed"""
 import secrets
 
 from sqlalchemy import select
@@ -37,7 +37,7 @@ def seed(db: Session) -> Tenant:
         db.flush()
     admin = db.scalar(select(User).where(User.tenant_id == tenant.id, User.email == s.seed_admin_email))
     if not admin:
-        db.add(User(tenant_id=tenant.id, email=s.seed_admin_email, full_name="Azizly Admin", role=Role.admin.value,
+        db.add(User(tenant_id=tenant.id, email=s.seed_admin_email, full_name="Azisly.ai Admin", role=Role.admin.value,
                     password_hash=hash_password(s.seed_admin_password or secrets.token_urlsafe(16))))
     for code, name in INITIAL_COURSES:
         if not db.scalar(select(Course).where(Course.tenant_id == tenant.id, Course.code == code)):
