@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
 
     storage_dir: str = str(BASE_DIR / "storage")
+    # Mergo Google Sheet auto-sync: minutes between checks (0 = off). Private sheets need a Google service
+    # account key file (share the sheet with the service account's email as Viewer).
+    mergo_sync_minutes: int = 10
+    google_service_account_file: str = ""
     max_upload_mb: int = 50
 
     # Background processing. When both are empty, tasks run in-process (eager) - fine for development.

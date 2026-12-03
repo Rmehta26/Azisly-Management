@@ -3,11 +3,73 @@ import { api, download, fmtDate } from '../api'
 import { ErrorBox, Field, Notice, Pager, Stat, useAsync } from '../components/ui'
 import { EMPTY_FILTERS, StudentFilters, toSpec } from './Students'
 
-const METHODS = [
-  { value: 'equal', label: 'Equal split' },
-  { value: 'round_robin', label: 'Round-robin' },
-  { value: 'custom', label: 'Custom number per person' },
-]
+function TeamPicker({ emps, setEmps, activeEmps }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {activeEmps.map((e) => {
+        const on = emps?.includes(e.id)
+        return <button key={e.id} type="button" onClick={() => setEmps(on ? emps.filter((x) => x !== e.id) : [...(emps || []), e.id])}
+          className={`rounded-full border px-3 py-1 text-sm ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white'}`}>{e.full_name}</button>
+      })}
+    </div>
+  )
+}
+
+// Link the Google Sheet Mergo sends from (read automatically) and choose who receives engaged students.
+function EngagementPanel({ o, activeEmps, onChange }) {
+  const info = useAsync(() => api('/mergo/sync-info'), [])
+  const [url, setUrl] = useState('')
+  const [team, setTeam] = useState(o.auto_assign?.employee_ids || [])
+  const [msg, setMsg] = useState(null)
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { setTeam(o.auto_assign?.employee_ids || []); setMsg(null); setErr(null) }, [o.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const run = async (fn) => { setErr(null); setMsg(null); setBusy(true); try { await fn() } catch (e) { setErr(e.message) } finally { setBusy(false) } }
+  const said = (r) => {
+    const s = r.sync
+    if (!s) return
+    setMsg(s.errors ? null : `Read ${s.sheets} sheet(s): ${s.status_updates} status update(s), ${s.assigned} lead(s) given to the team.`)
+    onChange()
+  }
+  const sa = info.data?.service_account
+  return (
+    <div className="mt-4 space-y-4 rounded-lg border border-brand-200 p-4">
+      <h3 className="font-semibold">{o.name}</h3>
+      <div className="space-y-2">
+        <div className="label">Mergo Google Sheet</div>
+        {(o.mergo_sheets || []).map((s) => (
+          <div key={s.url} className="flex flex-wrap items-center gap-2 text-sm">
+            <a className="max-w-md truncate text-brand-600 underline" href={s.url} target="_blank" rel="noreferrer">{s.url}</a>
+            <span className="text-xs text-slate-500">{s.synced_at ? `last read ${fmtDate(s.synced_at)}` : 'not read yet'}</span>
+            {s.counts && <span className="text-xs">{Object.entries(s.counts).map(([k, v]) => `${k.toLowerCase().replaceAll('_', ' ')} ${v}`).join(' · ')}</span>}
+            {s.error && <span className="text-xs text-red-700">{s.error}</span>}
+            <button className="btn-secondary" disabled={busy} onClick={() => run(async () => { await api(`/outreach/${o.id}/mergo-sheets`, { method: 'DELETE', params: { url: s.url } }); onChange() })}>Unlink</button>
+          </div>
+        ))}
+        <div className="flex flex-wrap gap-2">
+          <input className="input max-w-xl" placeholder="https://docs.google.com/spreadsheets/d/…" value={url} onChange={(e) => setUrl(e.target.value)} />
+          <button className="btn" disabled={busy || !url.trim()} onClick={() => run(async () => { said(await api(`/outreach/${o.id}/mergo-sheets`, { method: 'POST', body: { url } })); setUrl('') })}>Link sheet</button>
+          {(o.mergo_sheets || []).length > 0 && <button className="btn-secondary" disabled={busy} onClick={() => run(async () => said(await api(`/outreach/${o.id}/mergo-sync`, { method: 'POST' })))}>Read now</button>}
+        </div>
+        <p className="text-xs text-slate-500">
+          Read automatically every {info.data?.minutes || 10} minutes while the CRM is running (Mergo itself refreshes the Merge status about hourly).{' '}
+          {sa ? <>Share the sheet with <b>{sa}</b> as Viewer.</> : <>In the sheet, click Share → General access → <b>Anyone with the link</b> (Viewer) so the CRM can read it.</>}
+        </p>
+      </div>
+      <div className="space-y-2">
+        <div className="label">Engaged students go in turn to</div>
+        <TeamPicker emps={team} setEmps={setTeam} activeEmps={activeEmps} />
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-secondary" disabled={busy || !team.length} onClick={() => run(async () => { await api(`/outreach/${o.id}/auto-assign`, { method: 'PUT', body: { employee_ids: team, active: true } }); setMsg('Team saved.'); onChange() })}>Save team</button>
+          {o.auto_assign?.active && <button className="btn-secondary" disabled={busy} onClick={() => run(async () => { await api(`/outreach/${o.id}/auto-assign`, { method: 'PUT', body: { employee_ids: team, active: false } }); setMsg('Paused: engaged students wait unassigned until you resume.'); onChange() })}>Pause</button>}
+        </div>
+        {!o.auto_assign?.active && <p className="text-xs text-amber-700">Paused or not set: engaged students stay unassigned.</p>}
+      </div>
+      {msg && <Notice tone="green">{msg}</Notice>}
+      <ErrorBox error={err} />
+    </div>
+  )
+}
 
 function Step({ n, title, children }) {
   return (
@@ -32,8 +94,7 @@ export default function Outreach() {
   const [page, setPage] = useState(1)
   const [excluded, setExcluded] = useState([])
   const [emps, setEmps] = useState(null)
-  const [method, setMethod] = useState('equal')
-  const [counts, setCounts] = useState({})
+  const [openId, setOpenId] = useState(null) // past outreach whose Mergo sheet / team panel is open
   const [delivery, setDelivery] = useState('mergo')
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
@@ -61,10 +122,10 @@ export default function Outreach() {
 
   const req = useMemo(() => ({
     name: course ? `${course.name} outreach` : undefined, course_id: Number(courseId), filters: spec || {}, excluded_student_ids: excluded,
-    assign: emps?.length ? { employee_ids: emps, method, custom_counts: method === 'custom' ? Object.fromEntries(emps.map((e) => [e, Number(counts[e] || 0)])) : null } : null,
+    assign: emps?.length ? { employee_ids: emps, when: 'engaged' } : null,
     email: { delivery, subject, body },
     whatsapp: { enabled: wa.enabled, template: wa.template, language: wa.language, params: wa.params ? wa.params.split(',').map((s) => s.trim()) : [] },
-  }), [course, courseId, spec, excluded, emps, method, counts, delivery, subject, body, wa])
+  }), [course, courseId, spec, excluded, emps, delivery, subject, body, wa])
 
   const run = async (fn) => { setErr(null); setBusy(true); try { await fn() } catch (e) { setErr(e.message) } finally { setBusy(false) } }
   const toggle = (id) => setExcluded((x) => (x.includes(id) ? x.filter((i) => i !== id) : [...x, id]))
@@ -73,7 +134,7 @@ export default function Outreach() {
     <div className="space-y-4">
       <div>
         <h1 className="h1">Course Outreach</h1>
-        <p className="text-sm text-slate-500">Pick a course and a student group, then in one go: create the leads, share them with the sales team (each person is emailed their list), prepare the Mergo mail file and send WhatsApp.</p>
+        <p className="text-sm text-slate-500">Pick a course and a student group, then in one go: create the leads, prepare the Mergo mail file and send WhatsApp. Students who open, click or reply are then given to the sales team automatically.</p>
       </div>
 
       <Step n="1" title="Course you are promoting">
@@ -114,19 +175,13 @@ export default function Outreach() {
         )}
       </Step>
 
-      <Step n="3" title="Share the leads with the sales team">
-        <div className="flex flex-wrap gap-2">
-          {activeEmps.map((e) => {
-            const on = emps?.includes(e.id)
-            return <button key={e.id} type="button" onClick={() => setEmps(on ? emps.filter((x) => x !== e.id) : [...(emps || []), e.id])}
-              className={`rounded-full border px-3 py-1 text-sm ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white'}`}>{e.full_name}</button>
-          })}
-        </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <Field label="How to split"><select className="input" value={method} onChange={(e) => setMethod(e.target.value)}>{METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</select></Field>
-          {method === 'custom' && (emps || []).map((id) => <Field key={id} label={activeEmps.find((e) => e.id === id)?.full_name}><input className="input w-24" type="number" min="0" value={counts[id] || ''} onChange={(e) => setCounts({ ...counts, [id]: e.target.value })} /></Field>)}
-        </div>
-        <p className="text-xs text-slate-500">Students who already have an owner for this course keep their owner. Each person is emailed an Excel of exactly the leads they receive, with the course name.</p>
+      <Step n="3" title="Who gets the leads when a student engages">
+        <TeamPicker emps={emps} setEmps={setEmps} activeEmps={activeEmps} />
+        <Notice tone="blue">
+          Leads are <b>not</b> given out at launch. A lead goes to the next person in turn only when the student
+          <b> opens, clicks or replies</b> to the Mergo email. The CRM reads the Mergo sheet by itself every few minutes once you link it (below, under Past outreach).
+          Each person is emailed their new leads. A student who contacts us another way (phone, WhatsApp, walk-in) can be assigned by hand from their profile.
+        </Notice>
       </Step>
 
       <Step n="4" title="Email">
@@ -189,10 +244,13 @@ export default function Outreach() {
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <Stat label="Students" value={preview.students.toLocaleString()} />
               <Stat label="New leads" value={preview.leads_new.toLocaleString()} hint={`${preview.leads_existing} already existed`} />
-              <Stat label="To assign" value={preview.assignable.toLocaleString()} hint={preview.already_owned ? `${preview.already_owned} keep their owner` : null} />
+              <Stat label="Waiting for engagement" value={preview.assignable.toLocaleString()} hint={preview.already_owned ? `${preview.already_owned} already have an owner` : 'assigned when they open / click / reply'} />
               {preview.email && <Stat label={preview.email.delivery === 'mergo' ? 'Mergo recipients' : 'Emails'} value={preview.email.eligible.toLocaleString()} hint={preview.email.delivery === 'mergo' ? `${preview.email.mergo_files} file(s) of up to ${preview.email.mergo_batch_size}` : `${preview.email.days} day(s) at ${preview.email.daily_limit}/day`} />}
               {preview.whatsapp && <Stat label="WhatsApp" value={preview.whatsapp.eligible.toLocaleString()} hint={Object.entries(preview.whatsapp.excluded).map(([k, v]) => `${v} ${k.replaceAll('_', ' ')}`).join(', ')} />}
             </div>
+            {preview.engaged_team && (
+              <p className="text-sm">Engaged students will go in turn to: <b>{preview.engaged_team.map((t) => t.employee_name).join(', ')}</b></p>
+            )}
             {preview.distribution && (
               <table className="table max-w-xl"><thead><tr><th>Sales person</th><th>Notification to</th><th>New leads</th></tr></thead>
                 <tbody>{preview.distribution.map((d) => <tr key={d.employee_id}><td>{d.employee_name}</td><td>{d.company_email}</td><td className="font-semibold">{d.count}</td></tr>)}</tbody></table>
@@ -208,13 +266,20 @@ export default function Outreach() {
         <table className="table">
           <thead><tr><th>When</th><th>Name</th><th>Students</th><th>Assigned</th><th>Email</th><th>WhatsApp</th><th /></tr></thead>
           <tbody>{(history.data || []).map((o) => (
-            <tr key={o.id}>
-              <td className="whitespace-nowrap">{fmtDate(o.created_at)}</td><td>{o.name}</td><td>{o.student_count}</td><td>{o.summary?.assigned ?? '—'}</td>
+            <tr key={o.id} className={openId === o.id ? 'bg-brand-50' : ''}>
+              <td className="whitespace-nowrap">{fmtDate(o.created_at)}</td><td>{o.name}</td><td>{o.student_count}</td>
+              <td>{o.engagement ? <span title="handed out after the student engaged / still waiting">{o.engagement.assigned} · <span className="text-slate-500">{o.engagement.waiting} waiting</span></span> : (o.summary?.assigned ?? '—')}</td>
               <td>{o.email_campaign ? Object.entries(o.email_campaign.stats).map(([k, v]) => `${k} ${v}`).join(', ') : '—'}</td>
               <td>{o.whatsapp_campaign ? Object.entries(o.whatsapp_campaign.stats).map(([k, v]) => `${k} ${v}`).join(', ') : '—'}</td>
-              <td className="whitespace-nowrap">{o.email_campaign?.delivery === 'mergo' && <MergoButtons o={o} />}</td>
+              <td className="space-x-1 whitespace-nowrap">
+                {o.email_campaign?.delivery === 'mergo' && <MergoButtons o={o} />}
+                {o.email_campaign?.delivery === 'mergo' && <button className="btn-secondary" onClick={() => setOpenId(openId === o.id ? null : o.id)}>{openId === o.id ? 'Close' : 'Mergo sheet & team'}</button>}
+              </td>
             </tr>))}</tbody>
         </table>
+        {openId && (history.data || []).find((o) => o.id === openId) && (
+          <EngagementPanel o={(history.data || []).find((o) => o.id === openId)} activeEmps={activeEmps} onChange={history.reload} />
+        )}
       </div>
     </div>
   )
@@ -238,7 +303,9 @@ function OutreachResult({ o }) {
   return (
     <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm">
       <div className="text-base font-semibold text-emerald-800">Launched: {o.name}</div>
-      <div>{o.summary.leads_created} new leads created · {o.summary.assigned} assigned{o.summary.assignment_note ? ` (${o.summary.assignment_note})` : ''}</div>
+      <div>{o.summary.leads_created} new leads created · {o.summary.assign_when === 'engaged'
+        ? <>leads go to <b>{(o.auto_assign_team || []).join(', ')}</b> as students open, click or reply</>
+        : <>{o.summary.assigned} assigned{o.summary.assignment_note ? ` (${o.summary.assignment_note})` : ''}</>}</div>
       {batch.data && (
         <div>Sales team notified: {batch.data.notifications.length ? batch.data.notifications.map((n) => `${n.employee_name} (${n.lead_count} ${n.course_name} leads, ${n.status === 'simulated' ? 'simulated' : n.status})`).join(' · ') : 'sending in the background…'}</div>
       )}
@@ -250,7 +317,7 @@ function OutreachResult({ o }) {
             <li>Upload it to Google Drive and open it with Google Sheets.</li>
             <li>Create the Gmail draft from the sample mail (use the Mergo version with {'{{Full Name}}'}, {'{{Course Link}}'}…).</li>
             <li>In the sheet, open Extensions → Mergo → send, choosing the <b>Email Address</b> column.</li>
-            <li>Later, download the sheet (it gains a <b>Merge status</b> column) and import it in Integrations → Mergo, so opens, clicks and replies update the CRM and drive follow-ups.</li>
+            <li>Copy the sheet's link and paste it under <b>Past outreach → Mergo sheet &amp; team</b>. The CRM then reads the sheet's <b>Merge status</b> by itself every few minutes, so opens, clicks and replies update the CRM and engaged students go to the sales team.</li>
           </ol>
         </div>
       )}

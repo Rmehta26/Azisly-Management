@@ -62,10 +62,61 @@ function EraseModal({ student, onClose, onDone }) {
   )
 }
 
+const CONTACT_WAYS = ['Phone call', 'WhatsApp message', 'Walk-in', 'Email reply', 'Website / form', 'Referral', 'Social media', 'Other']
+
+// Students who reach us outside the Mergo email (call, WhatsApp, walk-in...) are assigned by hand.
+function ManualAssignModal({ student, onClose, onDone }) {
+  const courses = useAsync(() => api('/courses', { params: { include_inactive: false } }), [])
+  const employees = useAsync(() => api('/employees'), [])
+  const first = student.leads.find((l) => !l.assigned_employee_name) || student.leads[0]
+  const [courseId, setCourseId] = useState(first ? String(first.course_id) : '')
+  const [emp, setEmp] = useState('')
+  const [way, setWay] = useState(CONTACT_WAYS[0])
+  const [note, setNote] = useState('')
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const existing = student.leads.find((l) => String(l.course_id) === courseId)
+  const save = async () => {
+    setErr(null); setBusy(true)
+    try {
+      let leadId = existing?.id
+      if (!leadId) {  // no lead for this course yet: create it first
+        await api('/leads/from-students', { method: 'POST', body: { course_id: Number(courseId), student_ids: [student.id], source: `contacted us: ${way}` } })
+        const fresh = await api(`/students/${student.id}`)
+        leadId = fresh.leads.find((l) => String(l.course_id) === courseId)?.id
+      }
+      await api('/assignments/reassign', { method: 'POST', body: { lead_ids: [leadId], to_employee_id: Number(emp), notify: true,
+        reason: `Contacted us via ${way.toLowerCase()}${note.trim() ? `: ${note.trim()}` : ''}` } })
+      onDone()
+    } catch (e) { setErr(e.message) } finally { setBusy(false) }
+  }
+  return (
+    <Modal title="Assign a student who contacted us" onClose={onClose}>
+      <div className="space-y-3 text-sm">
+        <p className="text-slate-600">Use this when {student.full_name} reached us another way than the Mergo email. Leads from the email are assigned automatically when the student opens, clicks or replies.</p>
+        <ErrorBox error={err} />
+        <Field label="Course"><select className="input" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+          <option value="">Select…</option>
+          {(courses.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select></Field>
+        {existing?.assigned_employee_name && <Notice tone="amber">This lead is already with {existing.assigned_employee_name}; saving moves it.</Notice>}
+        <Field label="Give to"><select className="input" value={emp} onChange={(e) => setEmp(e.target.value)}>
+          <option value="">Select…</option>
+          {(employees.data || []).filter((e) => e.status === 'active').map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
+        </select></Field>
+        <Field label="How did they contact us?"><select className="input" value={way} onChange={(e) => setWay(e.target.value)}>{CONTACT_WAYS.map((w) => <option key={w}>{w}</option>)}</select></Field>
+        <Field label="Note (optional)"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. called asking about fees" /></Field>
+        <button className="btn" disabled={busy || !courseId || !emp} onClick={save}>Assign</button>
+      </div>
+    </Modal>
+  )
+}
+
 function Profile({ id }) {
   const { user } = useAuth()
   const st = useAsync(() => api(`/students/${id}`), [id])
   const [lead, setLead] = useState(null)
+  const [assign, setAssign] = useState(false)
   const [erase, setErase] = useState(false)
   const [erased, setErased] = useState(null)
   if (st.error) return <ErrorBox error={st.error} />
@@ -95,7 +146,11 @@ function Profile({ id }) {
         </dl>
       </div>
       <div className="card overflow-x-auto">
-        <h2 className="h2 mb-2">Azisly.ai course leads</h2>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="h2">Azisly.ai course leads</h2>
+          {user.role !== 'employee' && !s.erased_at && <button className="btn-secondary" onClick={() => setAssign(true)}>Assign (contacted us directly)</button>}
+        </div>
+        {assign && <ManualAssignModal student={s} onClose={() => setAssign(false)} onDone={() => { setAssign(false); st.reload() }} />}
         <table className="table">
           <thead><tr><th>Lead</th><th>Course</th><th>Status</th><th>Interest</th><th>Owner</th><th>Last contacted</th><th>Next follow-up</th><th>Converted</th><th /></tr></thead>
           <tbody>{s.leads.map((l) => <tr key={l.id}><td>{l.lead_code}</td><td className="font-medium">{l.course_name}</td><td><Badge value={l.status} /></td><td>{l.interest_level || '—'}</td><td>{l.assigned_employee_name || 'Unassigned'}</td><td>{fmtDate(l.last_contacted_at)}</td><td>{fmtDate(l.next_follow_up_at)}</td><td>{fmtDate(l.converted_at)}</td><td><button className="btn-secondary" onClick={() => setLead(l.id)}>Manage</button></td></tr>)}</tbody>

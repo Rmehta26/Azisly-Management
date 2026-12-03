@@ -531,6 +531,11 @@ class Outreach(TenantMixin, Base):
     email_campaign_id: Mapped[int | None] = mapped_column(ForeignKey("campaigns.id"), nullable=True)
     whatsapp_campaign_id: Mapped[int | None] = mapped_column(ForeignKey("campaigns.id"), nullable=True)
     summary: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Engagement-based assignment: {"employee_ids": [...], "active": true}. Leads of this course are given out in
+    # rotation to these people only once the student opens, clicks or replies to the Mergo email.
+    auto_assign: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Linked Mergo Google Sheets, synced automatically: [{"url", "synced_at", "error", "counts"}]
+    mergo_sheets: Mapped[list] = mapped_column(JSON, default=list)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = _ts(default=utcnow)
 

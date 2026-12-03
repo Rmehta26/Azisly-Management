@@ -45,13 +45,13 @@ export default function Integrations() {
       )}
       <form onSubmit={importMergo} className="card space-y-2">
         <h2 className="h2">Import Mergo results</h2>
-        <p className="text-xs text-slate-500">In Google Sheets, open your Mergo campaign sheet and use File → Download → Microsoft Excel (.xlsx) or CSV, then import it here.
+        <p className="text-xs text-slate-500">Easiest: link the sheet once in Course Outreach → Past outreach → <b>Mergo sheet &amp; team</b> and the CRM reads it by itself every few minutes. Or by hand: in Google Sheets, open your Mergo campaign sheet and use File → Download → Microsoft Excel (.xlsx) or CSV, then import it here.
           Mergo's <b>Merge status</b> column (OPENED, CLICKED, RESPONDED, BOUNCED, UNSUBSCRIBED…) updates each student's lead status, opts out unsubscribers and drives the follow-up rules.
           Mergo refreshes statuses hourly; re-importing the same sheet later only adds what changed.</p>
         <div className="flex gap-2"><input type="file" name="file" accept=".xlsx,.csv" className="input" /><button className="btn">Import</button></div>
         <ErrorBox error={err} />
         {res?.merge_status_counts && <Notice>Mergo sheet detected. Merge status counts: {Object.entries(res.merge_status_counts).map(([k, v]) => `${k} ${v}`).join(' · ')}</Notice>}
-        {res && <Notice tone="green">Events received {res.received}, new {res.applied}, duplicates {res.duplicates}, unknown emails {res.unknown_email}, lead status updates {res.status_updates}, unsubscribed {res.unsubscribed}, bounced {res.bounced}, rule follow-ups cancelled {res.follow_ups_cancelled}.</Notice>}
+        {res && <Notice tone="green">Events received {res.received}, new {res.applied}, duplicates {res.duplicates}, unknown emails {res.unknown_email}, lead status updates {res.status_updates}, unsubscribed {res.unsubscribed}, bounced {res.bounced}, rule follow-ups cancelled {res.follow_ups_cancelled}. Engaged students given to the sales team: {res.auto_assigned ?? 0}{res.engaged_waiting_for_team ? ` (${res.engaged_waiting_for_team} engaged but their course has no team set in Course Outreach)` : ''}.</Notice>}
       </form>
       <div className="card overflow-x-auto">
         <h2 className="h2 mb-2">Suppression list</h2>

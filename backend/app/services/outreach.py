@@ -69,7 +69,12 @@ def preview(db: Session, tenant_id: int, req: dict) -> dict:
     out["already_owned_by"] = owned_by
 
     a = req.get("assign")
-    if a and a.get("employee_ids"):
+    if a and a.get("employee_ids") and a.get("when", "engaged") == "engaged":
+        emps = engine._active_employees(db, tenant_id, a["employee_ids"])
+        out["assign_when"] = "engaged"
+        out["engaged_team"] = [{"employee_id": e, "employee_name": emps[e].full_name,
+                                "company_email": emps[e].company_email} for e in a["employee_ids"]]
+    elif a and a.get("employee_ids"):
         emps = engine._active_employees(db, tenant_id, a["employee_ids"])
         rr = (db.get(Tenant, tenant_id).settings or {}).get("rr_pointer", 0)
         plan = engine.plan_distribution(list(range(assignable)), a["employee_ids"], a.get("method", "equal"),
@@ -143,7 +148,14 @@ def launch(db: Session, tenant_id: int, user_id: int, req: dict) -> Outreach:
     db.flush()
     summary: dict = {"leads_created": created["created"], "leads_existing": created["already_existing"]}
 
-    if a.get("employee_ids"):
+    if a.get("employee_ids") and a.get("when", "engaged") == "engaged":
+        # Engagement-based: nothing is assigned now. Leads go to this team (in rotation) as students open,
+        # click or reply to the Mergo email; see services/engagement.py.
+        engine._active_employees(db, tenant_id, a["employee_ids"])
+        o.auto_assign = {"employee_ids": list(a["employee_ids"]), "active": True}
+        summary["assign_when"] = "engaged"
+        summary["assigned"] = 0
+    elif a.get("employee_ids"):
         unowned = engine.select_candidate_leads(db, tenant_id, course_id=course.id, lead_ids=None,
                                                 student_filters=spec)["eligible"]
         if unowned:

@@ -613,7 +613,7 @@ def test_14_course_outreach_end_to_end(client, admin, employees, tmp_path):
 
     all_emps = [employees[n]["id"] for n in ("Rashmi", "Yatin", "Eshna", "Shrijan")]
     req = {"name": "BDM - B.Tech 2023", "course_id": bdm, "filters": seg, "excluded_student_ids": excluded,
-           "assign": {"employee_ids": all_emps, "method": "equal"},
+           "assign": {"employee_ids": all_emps, "when": "now", "method": "equal"},
            "email": {"delivery": "mergo", "subject": "x", "body": "y"},
            "whatsapp": {"enabled": True, "template": "course_intro", "language": "en",
                         "params": ["{{student_name}}", "{{course_name}}"]}}
@@ -713,6 +713,83 @@ def test_14_course_outreach_end_to_end(client, admin, employees, tmp_path):
     # Listing
     lst = client.get("/api/outreach", headers=admin).json()
     assert lst[0]["id"] == o["id"] and lst[0]["email_campaign"]["mergo_files"] == 1
+
+
+def test_14b_assign_only_engaged_students(client, admin, employees, monkeypatch):
+    """Outreach leads stay unassigned until the student opens / clicks / replies in Mergo; the linked Google
+    Sheet is read automatically and engaged leads go to the chosen team in rotation. Students who contact us
+    another way are assigned manually."""
+    from app.services import mergo_sheets
+    catf = next(c["id"] for c in client.get("/api/courses", headers=admin).json() if "CATF" in c["name"])
+    seg = {"op": "and", "conditions": [{"field": "qualification", "value": ["MBA"]},
+                                       {"field": "passing_year", "value": [2024]}]}
+    yatin, eshna = employees["Yatin"]["id"], employees["Eshna"]["id"]
+    req = {"name": "CATF - MBA 2024", "course_id": catf, "filters": seg,
+           "assign": {"employee_ids": [yatin, eshna]}, "email": {"delivery": "mergo", "subject": "x", "body": "y"}}
+    p = client.post("/api/outreach/preview", headers=admin, json=req).json()
+    assert p["assign_when"] == "engaged" and [t["employee_name"] for t in p["engaged_team"]] == ["Yatin", "Eshna"]
+    lr = client.post("/api/outreach/launch", headers=admin, json=req)
+    assert lr.status_code == 200, lr.text
+    o = lr.json()
+    assert o["summary"]["assigned"] == 0 and o["summary"]["assign_when"] == "engaged"
+    assert o["auto_assign"] == {"employee_ids": [yatin, eshna], "active": True}
+    unassigned = client.get("/api/leads", headers=admin, params={"course_id": catf, "unassigned": True}).json()["total"]
+    assert unassigned >= 5  # nothing was handed out at launch
+
+    xl = client.get(f"/api/campaigns/{o['email_campaign_id']}/mergo-export", headers=admin)
+    ws = load_workbook(io.BytesIO(xl.content)).active
+    header = [c.value for c in ws[1]]
+    rows = [r for r in ws.iter_rows(min_row=2, values_only=True) if not r[header.index("Assigned To")]][:5]
+    assert len(rows) == 5
+    statuses = ["OPENED", "CLICKED", "RESPONDED", "EMAIL_SENT", "BOUNCED"]
+    csv = io.StringIO()
+    csv.write(",".join(header + ["Merge status", "Merge date"]) + "\n")
+    for r, st in zip(rows, statuses):
+        csv.write(",".join("" if v is None else str(v).replace(",", " ") for v in r) + f",{st},2026-12-01 10:00\n")
+    monkeypatch.setattr(mergo_sheets, "fetch_csv", lambda url: csv.getvalue().encode())
+
+    bad = client.post(f"/api/outreach/{o['id']}/mergo-sheets", headers=admin, json={"url": "https://example.com/x"})
+    assert bad.status_code == 400
+    url = "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit#gid=0"
+    r = client.post(f"/api/outreach/{o['id']}/mergo-sheets", headers=admin, json={"url": url})
+    assert r.status_code == 200, r.text
+    res = r.json()
+    assert res["sync"]["assigned"] == 3 and res["sync"]["errors"] == 0
+    assert res["mergo_sheets"][0]["error"] is None and res["mergo_sheets"][0]["counts"]["OPENED"] == 1
+
+    def owner(email):
+        return next(l for l in client.get("/api/leads", headers=admin, params={"q": email}).json()["items"]
+                    if l["course_id"] == catf)["assigned_employee_name"]
+    owners = [owner(r[0]) for r in rows]
+    assert sorted(owners[:3]) in (["Eshna", "Yatin", "Yatin"], ["Eshna", "Eshna", "Yatin"])  # rotation
+    assert owners[3] is None and owners[4] is None  # only sent / bounced: not given out
+    # re-reading the same sheet changes nothing
+    again = client.post(f"/api/outreach/{o['id']}/mergo-sync", headers=admin).json()["sync"]
+    assert again["assigned"] == 0 and again["applied"] == 0
+    # the student who only got the email later replies -> assigned on the next automatic read
+    csv2 = csv.getvalue().replace("EMAIL_SENT", "RESPONDED")
+    monkeypatch.setattr(mergo_sheets, "fetch_csv", lambda url: csv2.encode())
+    with SessionLocal() as db:  # what the background poller runs every few minutes
+        assert mergo_sheets.sync_all(db) >= 1
+    assert owner(rows[3][0]) in ("Yatin", "Eshna")
+    # each salesperson was emailed their newly engaged leads
+    with SessionLocal() as db:
+        got = {n.recipient_email for n in db.query(AssignmentNotification)
+               .filter(AssignmentNotification.course_id == catf).all()}
+        assert got == {"yatin@azisly.ai", "eshna@azisly.ai"}
+    # a student who phoned us is assigned by hand, with how they contacted us as the reason
+    lead = next(l for l in client.get("/api/leads", headers=admin, params={"q": rows[4][0]}).json()["items"]
+                if l["course_id"] == catf)
+    m = client.post("/api/assignments/reassign", headers=admin, json={
+        "lead_ids": [lead["id"]], "to_employee_id": yatin, "reason": "Contacted us via phone call", "notify": False})
+    assert m.status_code == 200, m.text
+    assert owner(rows[4][0]) == "Yatin"
+    # sheet sharing problems are reported in plain language and stored on the sheet
+    def denied(url):
+        raise mergo_sheets.SheetError("Google would not share the sheet.")
+    monkeypatch.setattr(mergo_sheets, "fetch_csv", denied)
+    s = client.post(f"/api/outreach/{o['id']}/mergo-sync", headers=admin).json()
+    assert s["sync"]["errors"] == 1 and "would not share" in s["mergo_sheets"][0]["error"]
 
 
 def test_15_employee_updates_leads_via_excel(client, admin, employees, tmp_path):

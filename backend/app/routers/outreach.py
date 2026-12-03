@@ -4,16 +4,18 @@ import math
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import serializers as ser
 from ..db import get_db
 from ..deps import get_owned
-from ..models import Campaign, Course, Outreach, User
+from ..models import Campaign, Course, CourseLead, Employee, Outreach, User
 from ..security import audit, require_manager
 from ..services import assignment as engine
 from ..services import campaigns as camp
+from ..services import engagement
+from ..services import mergo_sheets as sheets
 from ..services import outreach as svc
 from ..services.email_provider import send_email
 from ..services.segmentation import FilterError
@@ -25,6 +27,9 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 class AssignIn(BaseModel):
     employee_ids: list[int] = []
+    # "engaged" (default): assign only when the student opens / clicks / replies to the Mergo email.
+    # "now": split immediately (method/custom_counts apply).
+    when: str = "engaged"
     method: str = "equal"
     custom_counts: dict[int, int] | None = None
 
@@ -78,6 +83,10 @@ def launch(body: OutreachIn, request: Request, user: User = Depends(require_mana
     from ..worker import process_assignment_batch, process_campaign_queue
     if o.assignment_batch_id:
         process_assignment_batch.delay(o.assignment_batch_id)  # employee emails + Excel
+    if (o.auto_assign or {}).get("active"):
+        # students in this outreach who had already engaged earlier go to the team straight away
+        res = engagement.assign_engaged(db, user.tenant_id, user.id)
+        engagement.notify(res["batch_ids"])
     if o.whatsapp_campaign_id or (o.email_campaign_id and db.get(Campaign, o.email_campaign_id).delivery == "platform"):
         process_campaign_queue.delay(user.tenant_id)
     return _outreach(db, o)
@@ -88,7 +97,18 @@ def _outreach(db: Session, o: Outreach) -> dict:
     d = {"id": o.id, "name": o.name, "course_id": o.course_id, "course_name": course.name if course else None,
          "filters": o.filters, "excluded_count": len(o.excluded_student_ids or []), "student_count": o.student_count,
          "assignment_batch_id": o.assignment_batch_id, "email_campaign_id": o.email_campaign_id,
-         "whatsapp_campaign_id": o.whatsapp_campaign_id, "summary": o.summary, "created_at": ser.iso(o.created_at)}
+         "whatsapp_campaign_id": o.whatsapp_campaign_id, "summary": o.summary, "created_at": ser.iso(o.created_at),
+         "auto_assign": o.auto_assign or {}, "mergo_sheets": o.mergo_sheets or []}
+    if (o.auto_assign or {}).get("employee_ids"):
+        names = dict(db.execute(select(Employee.id, Employee.full_name)
+                                .where(Employee.id.in_(o.auto_assign["employee_ids"]))).all())
+        d["auto_assign_team"] = [names.get(e, f"#{e}") for e in o.auto_assign["employee_ids"]]
+        # leads of this course handed out so far (engagement) vs still waiting for the student to engage
+        base = select(func.count()).select_from(CourseLead).where(CourseLead.tenant_id == o.tenant_id,
+                                                                  CourseLead.course_id == o.course_id)
+        d["engagement"] = {
+            "assigned": db.scalar(base.where(CourseLead.assigned_employee_id.is_not(None))) or 0,
+            "waiting": db.scalar(base.where(CourseLead.assigned_employee_id.is_(None))) or 0}
     for key, cid in (("email_campaign", o.email_campaign_id), ("whatsapp_campaign", o.whatsapp_campaign_id)):
         if cid:
             c = db.get(Campaign, cid)
@@ -126,6 +146,72 @@ def mergo_export(cid: int, part: int | None = None, user: User = Depends(require
     audit(db, user, "mergo.export", "campaign", c.id, {"part": part, "parts": parts})
     db.commit()
     return Response(content, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+class SheetIn(BaseModel):
+    url: str
+
+
+@router.post("/outreach/{oid}/mergo-sheets")
+def add_sheet(oid: int, body: SheetIn, request: Request, user: User = Depends(require_manager),
+              db: Session = Depends(get_db)):
+    """Link the Google Sheet Mergo sends from; it is then read automatically every few minutes."""
+    o = get_owned(db, Outreach, oid, user)
+    try:
+        sheets.parse_sheet_url(body.url)
+    except sheets.SheetError as e:
+        raise HTTPException(400, str(e))
+    if any(s["url"] == body.url.strip() for s in o.mergo_sheets or []):
+        raise HTTPException(400, "This sheet is already linked")
+    o.mergo_sheets = [*(o.mergo_sheets or []), {"url": body.url.strip(), "synced_at": None, "error": None}]
+    audit(db, user, "mergo.sheet_link", "outreach", o.id, {"url": body.url.strip()}, request)
+    db.commit()
+    res = sheets.sync_outreach(db, db.get(Outreach, oid))  # first read right away
+    return {**_outreach(db, db.get(Outreach, oid)), "sync": res}
+
+
+@router.delete("/outreach/{oid}/mergo-sheets")
+def remove_sheet(oid: int, url: str, user: User = Depends(require_manager), db: Session = Depends(get_db)):
+    o = get_owned(db, Outreach, oid, user)
+    o.mergo_sheets = [s for s in o.mergo_sheets or [] if s["url"] != url]
+    audit(db, user, "mergo.sheet_unlink", "outreach", o.id, {"url": url})
+    db.commit()
+    return _outreach(db, o)
+
+
+@router.post("/outreach/{oid}/mergo-sync")
+def sync_now(oid: int, user: User = Depends(require_manager), db: Session = Depends(get_db)):
+    o = get_owned(db, Outreach, oid, user)
+    res = sheets.sync_outreach(db, o)
+    return {**_outreach(db, db.get(Outreach, oid)), "sync": res}
+
+
+class AutoAssignIn(BaseModel):
+    employee_ids: list[int]
+    active: bool = True
+
+
+@router.put("/outreach/{oid}/auto-assign")
+def set_auto_assign(oid: int, body: AutoAssignIn, request: Request, user: User = Depends(require_manager),
+                    db: Session = Depends(get_db)):
+    """Change who receives this course's engaged leads (or pause it)."""
+    o = get_owned(db, Outreach, oid, user)
+    if body.active and not body.employee_ids:
+        raise HTTPException(400, "Choose at least one person")
+    _run(lambda: engine._active_employees(db, user.tenant_id, body.employee_ids) if body.employee_ids else None)
+    o.auto_assign = {"employee_ids": body.employee_ids, "active": body.active}
+    audit(db, user, "outreach.auto_assign", "outreach", o.id, o.auto_assign, request)
+    db.commit()
+    if body.active:
+        res = engagement.assign_engaged(db, user.tenant_id, user.id)
+        engagement.notify(res["batch_ids"])
+    return _outreach(db, db.get(Outreach, oid))
+
+
+@router.get("/mergo/sync-info")
+def sync_info(user: User = Depends(require_manager)):
+    from ..config import get_settings
+    return {"minutes": get_settings().mergo_sync_minutes, "service_account": sheets.service_account_email()}
 
 
 class TestMailIn(BaseModel):

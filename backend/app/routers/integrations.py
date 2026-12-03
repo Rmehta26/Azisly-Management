@@ -17,7 +17,7 @@ from ..models import (
     SuppressionEntry, Tenant, User, WhatsAppEvent,
 )
 from ..security import audit, require_admin, require_manager
-from ..services import mergo, whatsapp
+from ..services import engagement, mergo, whatsapp
 from ..services.importer import store_upload
 from ..services.leads import auto_advance
 from ..services.tenant_settings import get_tenant_settings, update_tenant_settings
@@ -105,8 +105,13 @@ def mergo_import(file: UploadFile = File(...), user: User = Depends(require_mana
         raise HTTPException(400, str(e))
     stats = mergo.apply_events(db, user.tenant_id, events, source="mergo_import")
     stats.update(info)
+    # students who opened / clicked / replied now go to the sales team
+    res = engagement.assign_engaged(db, user.tenant_id, user.id)
+    stats["auto_assigned"] = res["assigned"]
+    stats["engaged_waiting_for_team"] = res["waiting_no_team"]
     audit(db, user, "mergo.import", details={"file": file.filename, **stats})
     db.commit()
+    engagement.notify(res["batch_ids"])
     return stats
 
 

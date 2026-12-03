@@ -23,7 +23,11 @@ async def lifespan(app: FastAPI):
     init_db()
     with SessionLocal() as db:
         seed(db)
+    from .services.mergo_sheets import start_background_sync
+    stop_sync = start_background_sync()  # reads linked Mergo sheets every few minutes
     yield
+    if stop_sync:
+        stop_sync.set()
 
 
 app = FastAPI(
