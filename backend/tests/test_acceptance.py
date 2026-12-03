@@ -212,15 +212,15 @@ def _check_notification(client, admin, emp_name, expected_email, course_name, ex
 
 
 def test_04_employee_notifications(client, admin, employees):
-    _check_notification(client, admin, "Rashmi", "rashmi@azizly.in", "AI Corporate Analyst", 100, employees["Rashmi"]["id"])
-    n = _check_notification(client, admin, "Yatin", "yatin@azizly.ai", "AI Corporate Analyst", 100, employees["Yatin"]["id"])
+    _check_notification(client, admin, "Rashmi", "rashmi@azisly.ai", "AI Corporate Analyst", 100, employees["Rashmi"]["id"])
+    n = _check_notification(client, admin, "Yatin", "yatin@azisly.ai", "AI Corporate Analyst", 100, employees["Yatin"]["id"])
     # Ashna & Shrijan: assign BDM leads (equal split of 20)
     ash, shr = employees["Ashna"]["id"], employees["Shrijan"]["id"]
     r = client.post("/api/assignments/confirm", headers=admin,
                     json={"course_id": S["bdm"], "employee_ids": [ash, shr], "method": "equal"})
     assert r.status_code == 200, r.text
-    _check_notification(client, admin, "Ashna", "ashna@azizly.ai", "BDM", 10, ash)
-    _check_notification(client, admin, "Shrijan", "shrijan@azizly.ai", "BDM", 10, shr)
+    _check_notification(client, admin, "Ashna", "ashna@azisly.ai", "BDM", 10, ash)
+    _check_notification(client, admin, "Shrijan", "shrijan@azisly.ai", "BDM", 10, shr)
     # No duplicate notification is created when the batch is processed again (idempotency)
     from app.services.notifications import create_batch_notifications
     with SessionLocal() as db:
@@ -260,7 +260,7 @@ def test_04b_combined_notification_mode(client, admin, employees):
 
 # --------------------------------------------------------------------------- Test 5
 def test_05_employee_dashboard_privacy(client, admin, employees):
-    rashmi = login(client, "rashmi@azizly.in", EMP_PASS)
+    rashmi = login(client, "rashmi@azisly.ai", EMP_PASS)
     S["rashmi_h"] = rashmi
     leads = client.get("/api/leads", headers=rashmi, params={"page_size": 500}).json()
     assert leads["total"] == 110
@@ -539,12 +539,12 @@ def test_10_whatsapp_simulation(client, admin):
 # --------------------------------------------------------------------------- security & DPDP
 def test_12_login_lockout(client, admin, employees):
     for _ in range(5):
-        assert client.post("/api/auth/login", json={"email": "shrijan@azizly.ai", "password": "wrong-password"}).status_code == 401
-    r = client.post("/api/auth/login", json={"email": "shrijan@azizly.ai", "password": EMP_PASS})
+        assert client.post("/api/auth/login", json={"email": "shrijan@azisly.ai", "password": "wrong-password"}).status_code == 401
+    r = client.post("/api/auth/login", json={"email": "shrijan@azisly.ai", "password": EMP_PASS})
     assert r.status_code == 429  # locked even with the right password
     assert client.post(f"/api/employees/{employees['Shrijan']['id']}/login", headers=admin,
                        json={"password": "New-Shrijan-Pass-1"}).status_code == 200  # admin reset unlocks
-    assert client.post("/api/auth/login", json={"email": "shrijan@azizly.ai", "password": "New-Shrijan-Pass-1"}).status_code == 200
+    assert client.post("/api/auth/login", json={"email": "shrijan@azisly.ai", "password": "New-Shrijan-Pass-1"}).status_code == 200
     logs = client.get("/api/audit-logs", headers=admin, params={"action": "auth.locked"}).json()
     assert logs and logs[0]["action"] == "auth.locked"
 

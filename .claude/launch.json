@@ -16,7 +16,11 @@
       "env": {
         "DATABASE_URL": "sqlite:///D:/Azisly/backend/azizly_demo.db",
         "STORAGE_DIR": "D:\\Azisly\\backend\\storage_demo",
-        "PUBLIC_APP_URL": "http://localhost:8001"
+        "PUBLIC_APP_URL": "http://localhost:8001",
+        "EMAIL_MODE": "simulation",
+        "TEST_ALLOWED_RECIPIENTS": "",
+        "ALLOW_REAL_SENDING": "false",
+        "WHATSAPP_MODE": "simulation"
       },
       "port": 8001
     }

@@ -59,7 +59,7 @@ def test_allowlist_only_reaches_test_inboxes(smtp_configured, monkeypatch):
     monkeypatch.setattr(smtp_configured, "test_allowed_recipients", "Owner@Example.org, tester.student@example.net")
     # real student / other staff: never contacted
     r1 = send_email("realstudent@gmail.com", "BDM", "Hi", tenant_id=1)
-    r2 = send_email("yatin@azizly.ai", "New Leads Assigned", "Hi", tenant_id=1)
+    r2 = send_email("yatin@azisly.ai", "New Leads Assigned", "Hi", tenant_id=1)
     assert r1.status == r2.status == "simulated" and FakeSMTP.sent == []
     # allow-listed test inboxes: really delivered (case-insensitive), attachments intact, no internal headers
     r3 = send_email("owner@example.org", "New Leads Assigned to You – BDM – Azisly.ai", "Hello",
@@ -96,6 +96,25 @@ def test_whatsapp_locked(monkeypatch):
     assert r.status == "simulated" and not called
 
 
+def test_startup_never_recreates_renamed_employees_or_courses(client):
+    """Regression: renaming an employee's email used to make startup re-create the 'missing' original."""
+    from app.db import SessionLocal
+    from app.models import Course, Employee
+    from app.seed import seed
+    with SessionLocal() as db:
+        emps, courses = db.query(Employee).count(), db.query(Course).count()
+        e = db.query(Employee).filter(Employee.full_name == "Shrijan").one()
+        old = e.company_email
+        e.company_email = "shrijan.renamed@example.org"
+        db.commit()
+        seed(db)
+        seed(db)
+        assert db.query(Employee).count() == emps and db.query(Course).count() == courses
+        e = db.query(Employee).filter(Employee.full_name == "Shrijan").one()
+        e.company_email = old
+        db.commit()
+
+
 def test_outbox_api(client, admin, employees):
     from .conftest import EMP_PASS, login
     items = client.get("/api/outbox", headers=admin).json()["items"]
@@ -111,7 +130,7 @@ def test_outbox_api(client, admin, employees):
         r = client.get(p)
         assert "SECRET_KEY" not in r.text and "DATABASE_URL" not in r.text, p
     assert client.get("/api/outbox/" + "0" * 32 + ".eml", headers=admin).status_code == 404
-    emp = login(client, "yatin@azizly.ai", EMP_PASS)  # sales staff can't read everyone's lead lists
+    emp = login(client, "yatin@azisly.ai", EMP_PASS)  # sales staff can't read everyone's lead lists
     assert client.get("/api/outbox", headers=emp).status_code == 403
     me = client.get("/api/auth/me", headers=admin).json()
     assert me["sending"]["test_mode"] is True and me["sending"]["email_mode"] == "simulation"

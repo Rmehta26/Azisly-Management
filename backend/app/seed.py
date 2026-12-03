@@ -15,10 +15,10 @@ INITIAL_COURSES = [("BDM", "BDM"), ("AICA", "AI Corporate Analyst"), ("CATF", "C
 
 # Initial sales team - configuration data, subject to Admin verification (email_verified=False).
 INITIAL_EMPLOYEES = [
-    ("Rashmi", "rashmi@azizly.in"),
-    ("Yatin", "yatin@azizly.ai"),
-    ("Ashna", "ashna@azizly.ai"),
-    ("Shrijan", "shrijan@azizly.ai"),
+    ("Rashmi", "rashmi@azisly.ai"),
+    ("Yatin", "yatin@azisly.ai"),
+    ("Ashna", "ashna@azisly.ai"),
+    ("Shrijan", "shrijan@azisly.ai"),
 ]
 
 
@@ -39,21 +39,22 @@ def seed(db: Session) -> Tenant:
     if not admin:
         db.add(User(tenant_id=tenant.id, email=s.seed_admin_email, full_name="Azisly.ai Admin", role=Role.admin.value,
                     password_hash=hash_password(s.seed_admin_password or secrets.token_urlsafe(16))))
-    for code, name in INITIAL_COURSES:
-        if not db.scalar(select(Course).where(Course.tenant_id == tenant.id, Course.code == code)):
+    # Initial courses / sales team are created only for a brand-new company. Once any exist, Admin owns them:
+    # renamed emails or deleted courses must never be re-created on restart.
+    if not db.scalar(select(Course.id).where(Course.tenant_id == tenant.id).limit(1)):
+        for code, name in INITIAL_COURSES:
             db.add(Course(tenant_id=tenant.id, code=code, name=name, status="active"))
-    for name, email in INITIAL_EMPLOYEES:
-        emp = db.scalar(select(Employee).where(Employee.tenant_id == tenant.id, Employee.company_email == email))
-        if not emp:
+    if not db.scalar(select(Employee.id).where(Employee.tenant_id == tenant.id).limit(1)):
+        for name, email in INITIAL_EMPLOYEES:
             emp = Employee(tenant_id=tenant.id, full_name=name, company_email=email, department="Sales",
                            designation="Sales Executive", role=Role.employee.value, status="active",
                            email_verified=False)
             db.add(emp)
             db.flush()
-        if not db.scalar(select(User).where(User.tenant_id == tenant.id, User.email == email)):
-            db.add(User(tenant_id=tenant.id, email=email, full_name=name, role=Role.employee.value,
-                        employee_id=emp.id,
-                        password_hash=hash_password(s.seed_employee_password or secrets.token_urlsafe(16))))
+            if not db.scalar(select(User).where(User.tenant_id == tenant.id, User.email == email)):
+                db.add(User(tenant_id=tenant.id, email=email, full_name=name, role=Role.employee.value,
+                            employee_id=emp.id,
+                            password_hash=hash_password(s.seed_employee_password or secrets.token_urlsafe(16))))
     for kind in ("email", "mergo", "whatsapp", "llm"):
         if not db.scalar(select(Integration).where(Integration.tenant_id == tenant.id, Integration.kind == kind)):
             db.add(Integration(tenant_id=tenant.id, kind=kind, mode="simulation", is_enabled=kind != "llm", config={}))
