@@ -14,3 +14,6 @@ deploy/azure/*.local.txt
 backend/*.backup-*.db
 .claude/settings.local.json
 deploy/gcp/*.local.yaml
+
+# local backups of .env (contain secrets)
+.env.before-*

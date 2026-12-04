@@ -30,7 +30,8 @@ def course(c: Course) -> dict:
             "price": float(c.price) if c.price is not None else None, "eligibility": c.eligibility,
             "application_link": c.application_link, "status": c.status, "created_at": iso(c.created_at),
             "email_subject": c.email_subject, "email_body": c.email_body, "whatsapp_template": c.whatsapp_template,
-            "whatsapp_language": c.whatsapp_language or "en", "whatsapp_params": c.whatsapp_params or []}
+            "whatsapp_language": c.whatsapp_language or "en", "whatsapp_params": c.whatsapp_params or [],
+            "brochure_filename": c.brochure_filename}
 
 
 def lead(l: CourseLead, with_student: bool = True) -> dict:

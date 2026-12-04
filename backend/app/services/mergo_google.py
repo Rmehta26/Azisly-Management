@@ -1,0 +1,145 @@
+"""One-click Mergo: the CRM prepares everything Mergo needs in the company Google account.
+
+When an outreach is launched with "Send with Mergo", the CRM (using the Google account connected under
+Settings -> Integrations -> Gmail):
+1. creates a Google Sheet with every recipient (tabs "Day 1", "Day 2"... of `mergo_batch_size` rows, Gmail's daily
+   limit), column titles = Mergo merge tags ({{First Name}}, {{Course}}...);
+2. creates a Gmail draft with the course mail (subject + message, placeholders turned into Mergo tags) and the
+   course brochure attached;
+3. links the sheet to the outreach, so Mergo's "Merge status" column (opens, clicks, replies) is read back every
+   few minutes.
+The person then only opens the sheet -> Extensions -> Mergo -> picks the draft -> Send. Mergo has no API, so the
+final click stays in Gmail/Sheets.
+
+Test-mode lock: while ALLOW_REAL_SENDING is false the sheet holds only the allowed test inboxes.
+"""
+from __future__ import annotations
+
+import html
+import mimetypes
+from datetime import datetime, timezone
+from email.message import EmailMessage
+from pathlib import Path
+from urllib.parse import quote
+
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..models import Campaign, Course, Outreach
+from . import gmail
+from .campaigns import MERGO_COLUMNS, mergo_rows, test_lock_rows, to_mergo_template
+from .tenant_settings import get_tenant_settings
+
+SHEETS = "https://sheets.googleapis.com/v4/spreadsheets"
+DRAFTS_UPLOAD = "https://gmail.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media"
+COMPOSE_SCOPE = "https://www.googleapis.com/auth/gmail.compose"
+CHUNK = 5000  # rows per values write
+
+
+class NotReady(RuntimeError):
+    pass
+
+
+def problem(db: Session, tenant_id: int) -> str | None:
+    """Why the CRM can't prepare Mergo by itself (None = ready)."""
+    conn = gmail.connection(db, tenant_id)
+    if not conn:
+        return "Connect the company Google account first (Settings -> Integrations -> Gmail)."
+    missing = [n for n, sc in (("Google Sheets", gmail.DRIVE_SCOPE), ("Gmail drafts", COMPOSE_SCOPE))
+               if not gmail.has_scope(conn, sc)]
+    if missing:
+        return (f"The connected Google account hasn't allowed {' and '.join(missing)} yet: click 'Reconnect Gmail' "
+                "under Settings -> Integrations and tick every box.")
+    return None
+
+
+def _message(conn_email: str, subject: str, body: str, course: Course | None) -> bytes:
+    msg = EmailMessage()
+    msg["From"] = conn_email
+    msg["Subject"] = subject
+    msg.set_content(body)
+    msg.add_alternative("<div style=\"font-family:Arial,sans-serif;font-size:14px\">"
+                        + html.escape(body).replace("\n", "<br>") + "</div>", subtype="html")
+    if course and course.brochure_path and Path(course.brochure_path).exists():
+        ctype = mimetypes.guess_type(course.brochure_filename or course.brochure_path)[0] or "application/octet-stream"
+        main, sub = ctype.split("/", 1)
+        msg.add_attachment(Path(course.brochure_path).read_bytes(), maintype=main, subtype=sub,
+                           filename=course.brochure_filename or Path(course.brochure_path).name)
+    return msg.as_bytes()
+
+
+def prepare(db: Session, o: Outreach, c: Campaign) -> dict:
+    """Create the Mergo sheet + Gmail draft for an outreach's email campaign. Returns the summary entry."""
+    why = problem(db, o.tenant_id)
+    if why:
+        raise NotReady(why)
+    conn = gmail.connection(db, o.tenant_id)
+    course = db.get(Course, c.course_id) if c.course_id else None
+    s = get_settings()
+    rows = test_lock_rows(mergo_rows(db, c))
+    size = int(get_tenant_settings(db, o.tenant_id)["mergo_batch_size"])
+    parts = [rows[i:i + size] for i in range(0, len(rows), size)] or [[]]
+    tabs = [f"Day {i + 1}" for i in range(len(parts))]
+    title = f"Azisly.ai Mergo - {course.name if course else c.name} - {datetime.now(timezone.utc):%d %b %Y %H%M}"
+    if not s.allow_real_sending:
+        title += " (TEST inboxes only)"
+
+    def call(method, url, what, **kw):
+        return gmail.call(db, conn, method, url, what, **kw)
+
+    res = call("POST", SHEETS, "Google Sheets", json={
+        "properties": {"title": title, "locale": "en_GB", "timeZone": "Asia/Kolkata"},
+        "sheets": [{"properties": {"title": t, "gridProperties": {"frozenRowCount": 1}}} for t in tabs]})
+    sid, url = res["spreadsheetId"], res["spreadsheetUrl"]
+    gids = [sh["properties"]["sheetId"] for sh in res["sheets"]]
+    for tab, part in zip(tabs, parts):
+        values = [MERGO_COLUMNS] + [["" if v is None else v for v in r] for r in part]
+        for i in range(0, len(values), CHUNK):
+            call("PUT", f"{SHEETS}/{sid}/values/{quote(tab)}!A{i + 1}", "Google Sheets",
+                 params={"valueInputOption": "RAW"}, json={"values": values[i:i + CHUNK]})
+
+    subject = to_mergo_template(c.subject) or (course.name if course else c.name)
+    draft = call("POST", DRAFTS_UPLOAD, "Gmail draft", headers={"Content-Type": "message/rfc822"},
+                 content=_message(conn.email, subject, to_mergo_template(c.body), course))
+
+    # a re-prepare replaces the previous CRM-made sheet (sheets linked by hand stay)
+    o.mergo_sheets = [*(x for x in (o.mergo_sheets or []) if not x.get("managed")),
+                      *({"url": f"{url}#gid={gid}", "synced_at": None, "error": None, "managed": True,
+                         "spreadsheet_id": sid, "tab": tab, "rows": len(part)}
+                        for tab, gid, part in zip(tabs, gids, parts))]
+    info = {"sheet_url": url, "tabs": [{"tab": t, "url": f"{url}#gid={g}", "rows": len(p)}
+                                       for t, g, p in zip(tabs, gids, parts)],
+            "draft_id": draft.get("id"), "draft_subject": subject, "recipients": len(rows),
+            "brochure": course.brochure_filename if course and course.brochure_path else None,
+            "test_only": not s.allow_real_sending, "account": conn.email,
+            "created_at": datetime.now(timezone.utc).isoformat(), "error": None}
+    o.summary = {**(o.summary or {}), "mergo_google": info}
+    db.commit()
+    return info
+
+
+def prepare_safely(db: Session, o: Outreach, c: Campaign) -> dict:
+    """prepare(), but a Google problem is recorded on the outreach instead of failing the launch."""
+    try:
+        return prepare(db, o, c)
+    except (NotReady, gmail.GmailError) as e:
+        db.rollback()
+        o = db.get(Outreach, o.id)
+        info = {"error": str(e), "created_at": datetime.now(timezone.utc).isoformat()}
+        o.summary = {**(o.summary or {}), "mergo_google": info}
+        db.commit()
+        return info
+
+
+def read_csv(db: Session, tenant_id: int, entry: dict) -> bytes:
+    """A CRM-made Mergo sheet tab as CSV, read with the connected account (the sheet stays private)."""
+    import csv
+    import io
+    conn = gmail.connection(db, tenant_id)
+    if not conn:
+        raise gmail.GmailError("The company Google account is no longer connected (Settings -> Integrations).")
+    res = gmail.call(db, conn, "GET", f"{SHEETS}/{entry['spreadsheet_id']}/values/{quote(entry['tab'])}!A1:Z",
+                     "Google Sheets")
+    buf = io.StringIO()
+    csv.writer(buf).writerows(res.get("values", []))
+    return buf.getvalue().encode("utf-8")

@@ -34,7 +34,9 @@ PUBSUB = "https://pubsub.googleapis.com/v1"
 SCOPES = ["https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/gmail.readonly",
           "openid", "email",
           # Employees' lead Google Sheets: access ONLY to the files this CRM creates (not the rest of Drive)
-          "https://www.googleapis.com/auth/drive.file"]
+          "https://www.googleapis.com/auth/drive.file",
+          # One-click Mergo: the CRM creates the Gmail draft (message + brochure) that Mergo sends
+          "https://www.googleapis.com/auth/gmail.compose"]
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"
 PUBSUB_SCOPE = "https://www.googleapis.com/auth/pubsub"
 _tokens: dict[int, tuple[str, float]] = {}  # tenant -> (access token, expiry) in memory only

@@ -1,10 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import serializers as ser
+from ..config import get_settings
 from ..db import get_db
 from ..deps import get_owned
 from ..models import Course, CourseLead, User
@@ -91,6 +96,59 @@ def update_course(course_id: int, body: CourseUpdate, request: Request, user: Us
     for k, v in data.items():
         setattr(c, k, v)
     audit(db, user, "course.update", "course", c.id, data, request)
+    db.commit()
+    return ser.course(c)
+
+
+BROCHURE_TYPES = {".pdf", ".doc", ".docx", ".ppt", ".pptx", ".png", ".jpg", ".jpeg"}
+BROCHURE_MAX_MB = 20  # Gmail attachments up to 25 MB, with room for the encoding
+
+
+def _brochure_dir(tenant_id: int) -> Path:
+    d = Path(get_settings().storage_dir) / "brochures" / str(tenant_id)
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+@router.post("/{course_id}/brochure")
+async def upload_brochure(course_id: int, request: Request, file: UploadFile = File(...),
+                          user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Course brochure, attached to the Gmail draft the CRM prepares for Mergo."""
+    c = get_owned(db, Course, course_id, user)
+    name = Path(file.filename or "").name
+    ext = Path(name).suffix.lower()
+    if ext not in BROCHURE_TYPES:
+        raise HTTPException(400, "Upload a PDF, Word, PowerPoint or image file")
+    data = await file.read(BROCHURE_MAX_MB * 1024 * 1024 + 1)
+    if len(data) > BROCHURE_MAX_MB * 1024 * 1024:
+        raise HTTPException(400, f"The brochure must be under {BROCHURE_MAX_MB} MB (Gmail's attachment limit)")
+    if not data:
+        raise HTTPException(400, "The file is empty")
+    path = _brochure_dir(c.tenant_id) / f"course{c.id}_{uuid.uuid4().hex[:8]}{ext}"
+    path.write_bytes(data)
+    if c.brochure_path and Path(c.brochure_path).exists():
+        Path(c.brochure_path).unlink(missing_ok=True)
+    c.brochure_filename, c.brochure_path = name, str(path)
+    audit(db, user, "course.brochure", "course", c.id, {"file": name}, request)
+    db.commit()
+    return ser.course(c)
+
+
+@router.get("/{course_id}/brochure")
+def download_brochure(course_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    c = get_owned(db, Course, course_id, user)
+    if not c.brochure_path or not Path(c.brochure_path).exists():
+        raise HTTPException(404, "This course has no brochure")
+    return FileResponse(c.brochure_path, filename=c.brochure_filename)
+
+
+@router.delete("/{course_id}/brochure")
+def delete_brochure(course_id: int, request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    c = get_owned(db, Course, course_id, user)
+    if c.brochure_path:
+        Path(c.brochure_path).unlink(missing_ok=True)
+    c.brochure_filename = c.brochure_path = None
+    audit(db, user, "course.brochure_removed", "course", c.id, request=request)
     db.commit()
     return ser.course(c)
 

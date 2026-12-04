@@ -35,12 +35,13 @@ function EngagementPanel({ o, activeEmps, onChange }) {
   return (
     <div className="mt-4 space-y-4 rounded-lg border border-brand-200 p-4">
       <h3 className="font-semibold">{o.name}</h3>
+      {o.email_campaign?.delivery === 'mergo' && <MergoSteps o={o} onChange={onChange} />}
       <div className="space-y-2">
         <div className="label">Mergo Google Sheet</div>
         {(o.mergo_sheets || []).map((s) => (
           <div key={s.url} className="flex flex-wrap items-center gap-2 text-sm">
-            <a className="max-w-md truncate text-brand-600 underline" href={s.url} target="_blank" rel="noreferrer">{s.url}</a>
-            <span className="text-xs text-slate-500">{s.synced_at ? `last read ${fmtDate(s.synced_at)}` : 'not read yet'}</span>
+            <a className="max-w-md truncate text-brand-600 underline" href={s.url} target="_blank" rel="noreferrer">{s.managed ? `Sheet made by the CRM – ${s.tab}` : s.url}</a>
+            <span className="text-xs text-slate-500">{s.synced_at ? `last read ${fmtDate(s.synced_at)}` : 'not read yet'}{s.waiting ? ' · waiting for Mergo to send' : ''}</span>
             {s.counts && <span className="text-xs">{Object.entries(s.counts).map(([k, v]) => `${k.toLowerCase().replaceAll('_', ' ')} ${v}`).join(' · ')}</span>}
             {s.error && <span className="text-xs text-red-700">{s.error}</span>}
             <button className="btn-secondary" disabled={busy} onClick={() => run(async () => { await api(`/outreach/${o.id}/mergo-sheets`, { method: 'DELETE', params: { url: s.url } }); onChange() })}>Unlink</button>
@@ -186,7 +187,7 @@ export default function Outreach() {
 
       <Step n="4" title="Email">
         <div className="flex flex-wrap gap-4 text-sm">
-          <label><input type="radio" checked={delivery === 'mergo'} onChange={() => setDelivery('mergo')} /> Send with <b>Mergo</b> (Gmail add-on — the CRM only prepares a file; you send it from Gmail)</label>
+          <label><input type="radio" checked={delivery === 'mergo'} onChange={() => setDelivery('mergo')} /> Send with <b>Mergo</b> (the CRM makes the Google Sheet of all recipients + the Gmail draft with the brochure; you click Send in Mergo)</label>
           <label><input type="radio" checked={delivery === 'platform'} onChange={() => setDelivery('platform')} /> Send from this platform (the CRM sends it)</label>
           <label><input type="radio" checked={delivery === 'none'} onChange={() => setDelivery('none')} /> No email</label>
         </div>
@@ -195,6 +196,9 @@ export default function Outreach() {
             <Field label="Subject"><input className="input" value={subject} onChange={(e) => setSubject(e.target.value)} /></Field>
             <Field label="Sample mail"><textarea className="input" rows={7} value={body} onChange={(e) => setBody(e.target.value)} /></Field>
             <p className="text-xs text-slate-500">Placeholders: {'{{student_name}} {{course_name}} {{course_link}} {{college_name}} {{passing_year}}'}</p>
+            {delivery === 'mergo' && course && (course.brochure_filename
+              ? <p className="text-sm text-emerald-700">Brochure attached to the Gmail draft: <b>{course.brochure_filename}</b></p>
+              : <p className="text-sm text-amber-700">No brochure for {course.name} yet — upload one in Course Management to attach it.</p>)}
             <div className="flex flex-wrap gap-2">
               <button className="btn-secondary" disabled={!courseId} onClick={() => run(async () => setTestMail(await api('/outreach/test-email', { method: 'POST', body: { course_id: Number(courseId), subject, body, filters: spec || {} } })))}>Preview with a real student</button>
               <button className="btn-secondary" disabled={!courseId} onClick={() => run(async () => setTestMail(await api('/outreach/test-email', { method: 'POST', body: { course_id: Number(courseId), subject, body, filters: spec || {}, send: true } })))}>Send me a test email</button>
@@ -298,7 +302,54 @@ function MergoButtons({ o }) {
   )
 }
 
+// One-click Mergo: the CRM made the Google Sheet (all recipients) + Gmail draft (message + brochure).
+function MergoSteps({ o, onChange }) {
+  const g = o.summary?.mergo_google
+  const [cur, setCur] = useState(o)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  useEffect(() => setCur(o), [o])
+  const mg = cur.summary?.mergo_google || g
+  const redo = async () => {
+    setErr(null); setBusy(true)
+    try { const r = await api(`/outreach/${o.id}/mergo-google`, { method: 'POST' }); setCur(r); onChange?.() } catch (e) { setErr(e.message) } finally { setBusy(false) }
+  }
+  const ec = cur.email_campaign || {}
+  const ready = mg && !mg.error && mg.sheet_url
+  return (
+    <div className="space-y-2 text-sm">
+      <div className="font-semibold">Send the email with Mergo</div>
+      {ec.mergo_test_only && <div className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-amber-800">Test mode: only your allowed test inboxes are in the Mergo sheet — no real student is in it.</div>}
+      {ready ? (
+        <>
+          <p>Ready in <b>{mg.account}</b>: a Google Sheet with <b>{mg.recipients}</b> recipient(s) and a Gmail draft “{mg.draft_subject}”{mg.brochure ? <> with <b>{mg.brochure}</b> attached</> : ' (no brochure — add one in Course Management)'}.</p>
+          <ol className="ml-5 list-decimal space-y-1">
+            <li><a className="btn" href={mg.tabs?.[0]?.url || mg.sheet_url} target="_blank" rel="noreferrer">Open the Mergo Google Sheet</a>
+              {mg.tabs?.length > 1 && <span className="ml-2 text-xs text-slate-500">Send one tab per day (Gmail's daily limit): {mg.tabs.map((t) => <a key={t.tab} className="mr-2 text-brand-600 underline" href={t.url} target="_blank" rel="noreferrer">{t.tab} ({t.rows})</a>)}</span>}</li>
+            <li>In the sheet: <b>Extensions → Mergo → Start mail merge</b>.</li>
+            <li>Pick the draft “{mg.draft_subject}”, check the recipient column is <b>Email Address</b>, and click <b>Send</b>.</li>
+          </ol>
+          <p className="text-xs text-slate-500">The CRM reads this sheet's Merge status by itself, so opens, clicks and replies update the leads and engaged students go to the sales team. Nothing else to link.</p>
+        </>
+      ) : (
+        <>
+          {(mg?.error || ec.google_problem) && <Notice tone="amber">The CRM couldn't prepare Mergo in Google by itself: {mg?.error || ec.google_problem}</Notice>}
+          <p className="text-xs text-slate-500">Meanwhile, by hand: download the file <MergoButtons o={cur} />, open it with Google Sheets, create the Gmail draft, then Extensions → Mergo → send, and link the sheet under Past outreach → Mergo sheet &amp; team.</p>
+        </>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {!ec.google_problem && <button className="btn-secondary" disabled={busy} onClick={redo}>{busy ? 'Preparing…' : ready ? 'Make a fresh sheet + draft' : 'Prepare in Google now'}</button>}
+      </div>
+      <ErrorBox error={err} />
+    </div>
+  )
+}
+
 function OutreachResult({ o }) {
+  useEffect(() => { // open the ready sheet straight away (browsers may block this; the button is always there)
+    const url = o.summary?.mergo_google?.sheet_url
+    if (url) window.open(url, '_blank', 'noopener')
+  }, [o.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const batch = useAsync(() => (o.assignment_batch_id ? api(`/assignments/batches/${o.assignment_batch_id}`) : Promise.resolve(null)), [o.assignment_batch_id])
   return (
     <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm">
@@ -309,19 +360,7 @@ function OutreachResult({ o }) {
       {batch.data && (
         <div>Sales team notified: {batch.data.notifications.length ? batch.data.notifications.map((n) => `${n.employee_name} (${n.lead_count} ${n.course_name} leads, ${n.status === 'simulated' ? 'simulated' : n.status})`).join(' · ') : 'sending in the background…'}</div>
       )}
-      {o.email_campaign?.delivery === 'mergo' && (
-        <div className="space-y-2">
-          <div className="font-semibold">Send the email with Mergo</div>
-          {o.email_campaign.mergo_test_only && <div className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-amber-800">Test mode: the Mergo file contains only your allowed test inboxes — no real student is in it.</div>}
-          <ol className="ml-5 list-decimal space-y-1">
-            <li>Download the Mergo file{o.email_campaign.mergo_files > 1 ? 's (one per day, Gmail sends up to ~2,000/day)' : ''}: <MergoButtons o={o} /></li>
-            <li>Upload it to Google Drive and open it with Google Sheets.</li>
-            <li>Create the Gmail draft from the sample mail (use the Mergo version with {'{{Full Name}}'}, {'{{Course Link}}'}…).</li>
-            <li>In the sheet, open Extensions → Mergo → send, choosing the <b>Email Address</b> column.</li>
-            <li>Copy the sheet's link and paste it under <b>Past outreach → Mergo sheet &amp; team</b>. The CRM then reads the sheet's <b>Merge status</b> by itself every few minutes, so opens, clicks and replies update the CRM and engaged students go to the sales team.</li>
-          </ol>
-        </div>
-      )}
+      {o.email_campaign?.delivery === 'mergo' && <MergoSteps o={o} />}
       {o.whatsapp_campaign && <div>WhatsApp: {Object.entries(o.whatsapp_campaign.stats).map(([k, v]) => `${k} ${v}`).join(', ')}</div>}
     </div>
   )

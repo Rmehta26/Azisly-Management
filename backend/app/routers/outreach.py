@@ -14,7 +14,7 @@ from ..models import Campaign, Course, CourseLead, Employee, Outreach, User
 from ..security import audit, require_manager
 from ..services import assignment as engine
 from ..services import campaigns as camp
-from ..services import engagement
+from ..services import engagement, gmail, mergo_google
 from ..services import mergo_sheets as sheets
 from ..services import outreach as svc
 from ..services.email_provider import send_email
@@ -89,7 +89,31 @@ def launch(body: OutreachIn, request: Request, user: User = Depends(require_mana
         engagement.notify(res["batch_ids"])
     if o.whatsapp_campaign_id or (o.email_campaign_id and db.get(Campaign, o.email_campaign_id).delivery == "platform"):
         process_campaign_queue.delay(user.tenant_id)
+    if o.email_campaign_id and db.get(Campaign, o.email_campaign_id).delivery == "mergo":
+        # one-click Mergo: Google Sheet of recipients + Gmail draft with the brochure, ready in the Google account
+        mergo_google.prepare_safely(db, o, db.get(Campaign, o.email_campaign_id))
+        o = db.get(Outreach, o.id)
     return _outreach(db, o)
+
+
+@router.post("/outreach/{oid}/mergo-google")
+def mergo_google_prepare(oid: int, request: Request, user: User = Depends(require_manager),
+                         db: Session = Depends(get_db)):
+    """(Re)create the Mergo Google Sheet + Gmail draft, e.g. after reconnecting Gmail or adding a brochure."""
+    o = get_owned(db, Outreach, oid, user)
+    c = db.get(Campaign, o.email_campaign_id) if o.email_campaign_id else None
+    if not c or c.delivery != "mergo":
+        raise HTTPException(400, "This outreach has no Mergo email")
+    try:
+        info = mergo_google.prepare(db, o, c)
+    except mergo_google.NotReady as e:
+        raise HTTPException(400, str(e))
+    except gmail.GmailError as e:
+        raise HTTPException(502, str(e))
+    audit(db, user, "mergo.google_prepare", "outreach", o.id,
+          {"recipients": info["recipients"], "tabs": len(info["tabs"])}, request)
+    db.commit()
+    return _outreach(db, db.get(Outreach, oid))
 
 
 def _outreach(db: Session, o: Outreach) -> dict:
@@ -122,6 +146,8 @@ def _outreach(db: Session, o: Outreach) -> dict:
                 if not get_settings().allow_real_sending:  # test mode: one file with only the test inboxes
                     d[key]["mergo_files"] = 1 if n else 0
                     d[key]["mergo_test_only"] = True
+                d[key]["google_problem"] = mergo_google.problem(db, o.tenant_id)
+                d[key]["brochure"] = course.brochure_filename if course and course.brochure_path else None
     return d
 
 

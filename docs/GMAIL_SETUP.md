@@ -26,6 +26,7 @@ These APIs are free. No billing account or prepayment is needed.
    - `openid`
    - `email`
    - `drive.file`: lets the CRM see only the Google Sheets it creates itself, not the rest of Drive
+   - `gmail.compose`: lets the CRM create the Gmail draft (message + course brochure) that Mergo sends
 
 ## 3. OAuth client
 
@@ -121,3 +122,17 @@ How it works:
   3. The **CRM check** column says "Saved" or explains why a row wasn't saved.
 - **Dashboards.** The admin and employee dashboards read the CRM, so they show the changes after the next sync.
 - **Without Google.** The Excel download has the same dropdowns and date checks. Upload it from the dashboard or the Leads page.
+
+## One-click Mergo (course outreach)
+
+Needs Gmail connected with `drive.file` and `gmail.compose` (click **Reconnect Gmail** once if it was connected earlier).
+
+1. In **Courses**, upload the course brochure (PDF, Word, PowerPoint or image, up to 20 MB).
+2. In **Course Outreach**, pick the course and the batch, choose **Send with Mergo**, check the sample mail and launch.
+3. The CRM then, in the connected Google account:
+   - creates a Google Sheet with every recipient (one tab per day of up to `mergo_batch_size` rows, Gmail's daily limit);
+   - creates a Gmail draft with the subject and message (placeholders turned into Mergo tags such as `{{First Name}}`) and the brochure attached;
+   - links the sheet to the outreach, so Mergo's **Merge status** (opens, clicks, replies) is read back by itself.
+4. Click **Open the Mergo Google Sheet**, then **Extensions → Mergo → Start mail merge**, pick the draft and click **Send**. Mergo has no API, so this last click stays in Google.
+
+Test mode (`ALLOW_REAL_SENDING=false`): the sheet holds only the allowed test inboxes, so Mergo can't reach real students.

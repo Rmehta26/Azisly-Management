@@ -109,14 +109,31 @@ def sync_outreach(db: Session, o: Outreach, fetch=None) -> dict:
         s = dict(s)
         s["synced_at"] = datetime.now(timezone.utc).isoformat()
         try:
-            path = store_upload(o.tenant_id, "mergo_sheet.csv", io.BytesIO(fetch(s["url"])))
+            if s.get("managed"):  # made by the CRM in the connected Google account: read it with that account
+                from . import gmail, mergo_google
+                try:
+                    data = mergo_google.read_csv(db, o.tenant_id, s)
+                except gmail.GmailError as e:
+                    raise SheetError(str(e)) from e
+            else:
+                data = fetch(s["url"])
+            path = store_upload(o.tenant_id, "mergo_sheet.csv", io.BytesIO(data))
             try:
                 events, info = mergo.parse_report_detailed(path)
+            except ValueError:
+                if not s.get("managed"):
+                    raise
+                events, info = [], {}
             finally:
                 path.unlink(missing_ok=True)
             if info.get("format") != "mergo_sheet":
+                if s.get("managed"):  # not sent yet: nothing to read, not a problem
+                    s.update(error=None, waiting=True)
+                    sheets.append(s)
+                    continue
                 raise SheetError("No \"Merge status\" column yet. Send the campaign with Mergo first; "
                                  "Mergo adds that column to the sheet.")
+            s["waiting"] = False
             stats = mergo.apply_events(db, o.tenant_id, events, source="mergo_sheet")
             s.update(error=None, counts=info.get("merge_status_counts", {}))
             total["sheets"] += 1

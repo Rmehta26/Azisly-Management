@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, fmtDate } from '../api'
+import { api, download, fmtDate } from '../api'
 import { useAuth } from '../App'
 import { Badge, ErrorBox, Field, Modal, useAsync } from '../components/ui'
 
@@ -20,6 +20,15 @@ export default function Courses() {
       else await api('/courses', { method: 'POST', body })
       setEdit(null); list.reload()
     } catch (e) { setErr(e.message) }
+  }
+  const [busyId, setBusyId] = useState(null)
+  const brochure = async (c, file) => {
+    setErr(null); setBusyId(c.id)
+    try {
+      if (file) { const fd = new FormData(); fd.append('file', file); await api(`/courses/${c.id}/brochure`, { method: 'POST', form: fd }) }
+      else await api(`/courses/${c.id}/brochure`, { method: 'DELETE' })
+      list.reload()
+    } catch (e) { setErr(e.message) } finally { setBusyId(null) }
   }
   const remove = async (c) => {
     if (!window.confirm(`Remove ${c.name}? Courses with leads are archived instead of deleted.`)) return
@@ -45,6 +54,13 @@ export default function Courses() {
               <dt className="text-slate-500">Price</dt><dd>{c.price != null ? `₹${c.price.toLocaleString()}` : <em className="text-slate-400">Not set</em>}</dd>
               <dt className="text-slate-500">Eligibility</dt><dd>{c.eligibility || <em className="text-slate-400">Not set</em>}</dd>
               <dt className="text-slate-500">Link</dt><dd className="break-all">{c.application_link || <em className="text-slate-400">Not set</em>}</dd>
+              <dt className="text-slate-500">Brochure</dt><dd className="break-all">{c.brochure_filename
+                ? <><button className="text-brand-700 hover:underline" onClick={() => download(`/courses/${c.id}/brochure`, {}, c.brochure_filename)}>{c.brochure_filename}</button>
+                  {isAdmin && <button className="ml-2 text-xs text-red-700 hover:underline" onClick={() => brochure(c, null)}>remove</button>}</>
+                : <em className="text-slate-400">Not set</em>}
+                {isAdmin && <label className="mt-1 block cursor-pointer text-xs text-brand-700 hover:underline">{busyId === c.id ? 'Uploading…' : c.brochure_filename ? 'Replace brochure' : 'Upload brochure (PDF, up to 20 MB)'}
+                  <input type="file" className="hidden" accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg" onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) brochure(c, f) }} /></label>}
+                <div className="text-xs text-slate-400">Attached to the Gmail draft for Mergo</div></dd>
               <dt className="text-slate-500">Leads</dt><dd>{c.lead_count}</dd>
               <dt className="text-slate-500">Created</dt><dd>{fmtDate(c.created_at)}</dd>
             </dl>
