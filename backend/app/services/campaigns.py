@@ -6,7 +6,7 @@ import re
 from datetime import date, datetime, timedelta, timezone
 
 import jwt
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -247,13 +247,21 @@ def process_queue(db: Session, tenant_id: int, today: date | None = None, max_ba
     summary = {"sent": 0, "simulated": 0, "failed": 0, "limit_reached": False}
     campaigns = db.scalars(select(Campaign).where(Campaign.tenant_id == tenant_id, Campaign.status == "running")
                            .order_by(Campaign.id)).all()
+    s = get_settings()
     for c in campaigns:
         course = db.get(Course, c.course_id) if c.course_id else None
         job = db.get(Job, c.job_id) if c.job_id else None
+        order = [CampaignRecipient.id]
+        if not s.allow_real_sending:
+            # test mode: the allowed test inboxes / numbers go first, so a test arrives in the first batch instead
+            # of after every (simulated) real student and possibly days of daily limits
+            allowed = (func.lower(Student.email).in_(sorted(s.test_allowlist) or [""]) if c.channel == "email"
+                       else Student.mobile.in_(sorted(s.test_whatsapp_allowlist) or [""]))
+            order = [case((allowed, 0), else_=1), CampaignRecipient.id]
         while True:
-            ids = db.scalars(select(CampaignRecipient.id).where(CampaignRecipient.campaign_id == c.id,
-                                                                CampaignRecipient.status == "queued")
-                             .order_by(CampaignRecipient.id).limit(max_batch)).all()
+            ids = db.scalars(select(CampaignRecipient.id).join(Student, Student.id == CampaignRecipient.student_id)
+                             .where(CampaignRecipient.campaign_id == c.id, CampaignRecipient.status == "queued")
+                             .order_by(*order).limit(max_batch)).all()
             if not ids:
                 break
             stop = False

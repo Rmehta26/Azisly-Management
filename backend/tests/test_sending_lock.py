@@ -180,6 +180,47 @@ def test_whatsapp_from_lead_uses_approved_templates(client, admin, monkeypatch):
         client.patch("/api/settings", headers=admin, json={"whatsapp_templates": []})
 
 
+def test_test_inbox_goes_first_in_campaigns(client, monkeypatch):
+    """Test mode: in a big course campaign the allowed test inbox is sent in the first batch, not after
+    every real student (who are only simulated) and days of daily limits."""
+    from datetime import date
+
+    from sqlalchemy import select
+
+    from app.db import SessionLocal
+    from app.models import Campaign, CampaignRecipient, Student, Tenant
+    from app.services import campaigns as camp
+    s = get_settings()
+    monkeypatch.setattr(s, "allow_real_sending", False)
+    monkeypatch.setattr(s, "test_allowed_recipients", "Tester@Example.org")
+    with SessionLocal() as db:
+        tnt = db.scalar(select(Tenant.id).limit(1))
+        monkeypatch.setattr(camp, "get_tenant_settings", lambda db, t: {"daily_email_limit": 1,
+                                                                         "whatsapp_daily_limit": 1})
+        c = Campaign(tenant_id=tnt, name="order test", channel="email", subject="Hi", body="Hello",
+                     delivery="platform", status="running")
+        db.add(c)
+        db.flush()
+        rids = {}
+        for mail in ("first-real@example.org", "second-real@example.org", "tester@example.org"):  # tester is last
+            st = Student(tenant_id=tnt, full_name=mail, email=mail, email_valid=True, qualification="MBA",
+                         data_source="test")
+            db.add(st)
+            db.flush()
+            r = CampaignRecipient(tenant_id=tnt, campaign_id=c.id, student_id=st.id, status="queued")
+            db.add(r)
+            db.flush()
+            rids[mail] = r.id
+        db.commit()
+        cid = c.id
+        camp.process_queue(db, tnt, today=date(2031, 1, 15))  # daily limit 1: exactly one is processed
+        got = {m: db.get(CampaignRecipient, i).status for m, i in rids.items()}
+        assert got == {"first-real@example.org": "queued", "second-real@example.org": "queued",
+                       "tester@example.org": "simulated"}  # simulated here only because no SMTP in tests
+        db.get(Campaign, cid).status = "cancelled"
+        db.commit()
+
+
 def test_startup_never_recreates_renamed_employees_or_courses(client):
     """Regression: renaming an employee's email used to make startup re-create the 'missing' original."""
     from app.db import SessionLocal
