@@ -32,6 +32,9 @@ class FakeSheets:
             return httpx.Response(200, json={"access_token": "at-sheets", "expires_in": 3600})
         assert token, f"unauthenticated Google call {url}"
         if method == "POST" and url == svc.SHEETS:
+            props = kw["json"]["properties"]
+            if props.get("locale") not in ("en_US", "en_GB"):  # what real Google accepts (it rejects en_IN)
+                return httpx.Response(400, json={"error": {"message": f"Unsupported locale: {props.get('locale')}"}})
             sid = f"sheet{len(self.files) + 1}"
             self.files[sid] = {"title": kw["json"]["properties"]["title"], "tabs": {}}
             return httpx.Response(200, json={"spreadsheetId": sid,

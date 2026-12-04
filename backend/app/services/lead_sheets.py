@@ -81,7 +81,7 @@ def create_sheet(db: Session, emp: Employee, conn: GmailConnection) -> LeadSheet
     if existing:
         return existing
     res = _call(db, conn, "POST", SHEETS, json={
-        "properties": {"title": f"Azisly.ai CRM - {emp.full_name} - My Leads", "locale": "en_IN",
+        "properties": {"title": f"Azisly.ai CRM - {emp.full_name} - My Leads", "locale": "en_GB",  # day-month dates; Google rejects en_IN
                        "timeZone": "Asia/Kolkata"},
         "sheets": [{"properties": {"title": TAB, "gridProperties": {"frozenRowCount": 1, "frozenColumnCount": 3}}},
                    {"properties": {"title": "How to update"}}]})
