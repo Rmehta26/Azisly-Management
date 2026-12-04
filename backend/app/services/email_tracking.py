@@ -291,7 +291,13 @@ def sync_mailbox(db: Session, conn: GmailConnection) -> dict:
                 raise
             ids, latest = gmail.recent_message_ids(db, conn), gmail.profile(db, conn).get("historyId")
         for mid in ids:
-            kind = process_gmail_message(db, conn, gmail.get_message(db, conn, mid))
+            try:
+                msg = gmail.get_message(db, conn, mid)
+            except gmail.GmailError as e:
+                if "404" in str(e):  # deleted (or a draft that was sent) between listing and reading: skip it
+                    continue
+                raise
+            kind = process_gmail_message(db, conn, msg)
             stats["messages"] += 1
             if kind == "reply":
                 stats["replies"] += 1

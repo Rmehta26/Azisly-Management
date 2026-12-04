@@ -55,6 +55,11 @@ def _conn_out(db: Session, tenant_id: int) -> dict:
         "last_sync_at": ser.iso(c.last_sync_at) if c else None, "last_error": c.last_error if c else None,
         "watch_expires_at": ser.iso(c.watch_expires_at) if c else None,
         "connected_at": ser.iso(c.connected_at) if c else None,
+        # permissions added by newer features that this connection hasn't granted yet -> "Reconnect Gmail"
+        "missing_permissions": [label for label, sc in (
+            ("Google Sheets (salespeople's sheets, Mergo sheet)", gmail.DRIVE_SCOPE),
+            ("Gmail drafts (one-click Mergo)", "https://www.googleapis.com/auth/gmail.compose"))
+            if c and not gmail.has_scope(c, sc)],
     }
 
 

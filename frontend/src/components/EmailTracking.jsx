@@ -53,6 +53,7 @@ export function GmailCard() {
           <div>Sending through: <b>{d.sending_through_gmail ? 'Gmail API' : `${d.email_mode} (set EMAIL_MODE=gmail to send through Gmail)`}</b> · effective mode <b>{d.effective_email_mode}</b></div>
           <div>Reply &amp; bounce detection: {d.connected ? <>mailbox read every {d.sync_minutes} min{d.pubsub_pull ? ' + instantly via Pub/Sub' : d.pubsub_topic ? ' + Pub/Sub push' : ''}; last read {d.last_sync_at ? fmtDate(d.last_sync_at) : 'not yet'}</> : '—'}</div>
           {d.last_error && <div className="text-xs text-red-700">{d.last_error}</div>}
+          {d.missing_permissions?.length > 0 && <Notice tone="amber">Not allowed yet: <b>{d.missing_permissions.join(', ')}</b>. Click <b>Reconnect Gmail</b> (not "Check mailbox now"), sign in and tick every box on Google's page.</Notice>}
           {!d.tracking_public && <Notice tone="amber">Open / click tracking address is <code>{d.tracking_base_url}</code>. Students' mail apps can't reach this computer, so opens won't be detected and links only work on this PC. Set TRACKING_BASE_URL to the CRM's public address before real use.</Notice>}
           <div className="flex flex-wrap gap-2">
             {user.role === 'admin' && d.configured && <button className="btn" disabled={busy} onClick={() => run(async () => { window.location.href = (await api('/gmail/connect')).url })}>{d.connected ? 'Reconnect Gmail' : 'Connect Gmail'}</button>}
