@@ -7,12 +7,13 @@
 """
 from __future__ import annotations
 
+import email.policy
 import smtplib
 import socket
 import uuid
 from dataclasses import dataclass
 from email.message import EmailMessage
-from email.utils import formataddr, make_msgid
+from email.utils import formataddr, formatdate, make_msgid
 from pathlib import Path
 
 from ..config import get_settings
@@ -40,10 +41,13 @@ class SendResult:
 def build_message(to: str, subject: str, body: str, attachments: list[Attachment] | None = None,
                   html: str | None = None, headers: dict | None = None) -> EmailMessage:
     s = get_settings()
-    msg = EmailMessage()
+    # Long header lines (List-Unsubscribe URL) must stay plain text: the default 78-char folding would encode the
+    # URL as =?utf-8?q?...?= which mail providers can't read, and that looks like spam.
+    msg = EmailMessage(policy=email.policy.default.clone(max_line_length=998))
     msg["From"] = formataddr((s.email_from_name, s.email_from_address))
     msg["To"] = to
     msg["Subject"] = subject
+    msg["Date"] = formatdate(localtime=True)  # required by the email standard; missing Date raises spam scores
     domain = s.email_from_address.split("@")[-1] or "azisly.local"
     headers = dict(headers or {})
     msg["Message-ID"] = headers.pop("Message-ID", None) or make_msgid(domain=domain)
