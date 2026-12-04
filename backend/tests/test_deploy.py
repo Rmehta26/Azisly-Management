@@ -22,6 +22,28 @@ def test_cron_endpoint_requires_token(client, monkeypatch):
     assert r.json()["job"] == "mergo"
 
 
+def test_timed_jobs_run_without_celery(client, monkeypatch):
+    """Campaign batches, notification retries and follow-up rules run on their own without a Celery worker."""
+    from datetime import datetime, timedelta, timezone
+
+    from app import worker
+    from app.services import email_jobs
+    calls = []
+    for name in ("process_all_campaign_queues", "retry_due_notifications", "run_follow_up_rules"):
+        monkeypatch.setattr(worker, name, lambda n=name: calls.append(n))
+    monkeypatch.setattr(email_jobs, "_last_run", {})
+    t0 = datetime(2026, 12, 4, 6, 0, tzinfo=timezone.utc)
+    assert email_jobs.run_periodic(t0) == ["campaign_queues", "notification_retries", "follow_up_rules"]
+    assert email_jobs.run_periodic(t0 + timedelta(seconds=30)) == []
+    assert email_jobs.run_periodic(t0 + timedelta(minutes=1)) == ["notification_retries"]
+    assert email_jobs.run_periodic(t0 + timedelta(minutes=5)) == ["campaign_queues", "notification_retries"]
+    assert email_jobs.run_periodic(t0 + timedelta(minutes=60)) == ["campaign_queues", "notification_retries",
+                                                                   "follow_up_rules"]
+    assert calls.count("run_follow_up_rules") == 2
+    monkeypatch.setattr(get_settings(), "redis_url", "redis://broker:6379/0")  # Celery beat present: skip
+    assert email_jobs.run_periodic(t0 + timedelta(hours=5)) == []
+
+
 def _prod(**kw):
     base = dict(_env_file=None, environment="production", secret_key="x" * 48,
                 database_url="postgresql+psycopg://u:p@db:5432/azisly", token_encryption_key="k" * 44,

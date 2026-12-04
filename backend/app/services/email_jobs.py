@@ -49,6 +49,32 @@ def tick(db, now: datetime | None = None) -> dict:
     return out
 
 
+# Timed jobs that Celery beat runs when a broker (Redis) is configured. Without one (this laptop, Cloud Run)
+# nothing else would run them, so they run from here: (name, every N minutes, worker task).
+_last_run: dict[str, datetime] = {}
+
+
+def run_periodic(now: datetime | None = None) -> list[str]:
+    """Campaign batches (5 min), notification retries (1 min), automatic follow-up rules (60 min)."""
+    if get_settings().broker_url:
+        return []  # Celery beat handles them
+    from .. import worker
+    now = now or datetime.now(timezone.utc)
+    done = []
+    for name, minutes, task in (("campaign_queues", 5, worker.process_all_campaign_queues),
+                                ("notification_retries", 1, worker.retry_due_notifications),
+                                ("follow_up_rules", 60, worker.run_follow_up_rules)):
+        last = _last_run.get(name)
+        if last is None or now - last >= timedelta(minutes=minutes) - timedelta(seconds=5):
+            _last_run[name] = now
+            try:
+                task()  # calling a Celery task directly runs it here, synchronously
+                done.append(name)
+            except Exception:
+                log.exception("%s failed", name)
+    return done
+
+
 def start() -> threading.Event:
     from ..db import SessionLocal
     stop = threading.Event()
@@ -60,6 +86,7 @@ def start() -> threading.Event:
                     tick(db)
             except Exception:  # never let the monitor die
                 log.exception("email monitoring tick failed")
+            run_periodic()
 
     threading.Thread(target=loop, name="email-monitor", daemon=True).start()
     return stop
