@@ -6,6 +6,29 @@ import { Badge, ErrorBox, Field, Modal, Notice, useAsync } from '../components/u
 import { LeadModal } from './Leads'
 import { EmailActivity } from '../components/EmailTracking'
 
+// Mobile number and consent (opt-ins are recorded in the consent history).
+function ContactModal({ student, onClose, onSaved }) {
+  const [v, setV] = useState({ mobile: student.mobile || '', email_opt_in: student.email_opt_in, whatsapp_opt_in: student.whatsapp_opt_in })
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setErr(null); setBusy(true)
+    try { await api(`/students/${student.id}`, { method: 'PATCH', body: { ...v, mobile: v.mobile.trim() || null } }); onSaved() }
+    catch (e) { setErr(e.message) } finally { setBusy(false) }
+  }
+  return (
+    <Modal title={`Contact details — ${student.full_name}`} onClose={onClose}>
+      <div className="space-y-3 text-sm">
+        <ErrorBox error={err} />
+        <Field label="Mobile / WhatsApp number"><input className="input" value={v.mobile} placeholder="e.g. 9876543210" onChange={(e) => setV({ ...v, mobile: e.target.value })} /></Field>
+        <label className="block"><input type="checkbox" checked={v.whatsapp_opt_in} onChange={(e) => setV({ ...v, whatsapp_opt_in: e.target.checked })} /> Agreed to receive WhatsApp messages</label>
+        <label className="block"><input type="checkbox" checked={v.email_opt_in} onChange={(e) => setV({ ...v, email_opt_in: e.target.checked })} /> Agreed to receive emails</label>
+        <button className="btn" disabled={busy} onClick={save}>Save</button>
+      </div>
+    </Modal>
+  )
+}
+
 export default function Crm() {
   const { studentId } = useParams()
   return studentId ? <Profile id={studentId} /> : <Search />
@@ -120,6 +143,7 @@ function Profile({ id }) {
   const [assign, setAssign] = useState(false)
   const [erase, setErase] = useState(false)
   const [erased, setErased] = useState(null)
+  const [editContact, setEditContact] = useState(false)
   if (st.error) return <ErrorBox error={st.error} />
   if (!st.data) return <div className="text-slate-500">Loading…</div>
   const s = st.data
@@ -131,11 +155,13 @@ function Profile({ id }) {
           <div><h1 className="h1">{s.full_name}</h1><div className="text-sm text-slate-500">{s.student_code} · added {fmtDate(s.created_at)} · source {s.data_source || '—'}</div></div>
           <div className="flex flex-wrap items-center gap-1">
             {s.erased_at && <span className="badge bg-red-100 text-red-700">Personal data erased {fmtDate(s.erased_at)}</span>}
+            {user.role !== 'employee' && !s.erased_at && <button className="btn-secondary" onClick={() => setEditContact(true)}>Edit contact</button>}
             {user.role === 'admin' && !s.erased_at && <button className="btn-secondary text-red-700" onClick={() => setErase(true)}>Erase personal data</button>}
             <span className={`badge ${s.email_opt_in ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}`}>Email {s.email_opt_in ? 'opted in' : 'opted out'}</span>
             <span className={`badge ${s.whatsapp_opt_in ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200'}`}>WhatsApp {s.whatsapp_opt_in ? 'opted in' : 'no opt-in'}</span>
           </div>
         </div>
+        {editContact && <ContactModal student={s} onClose={() => setEditContact(false)} onSaved={() => { setEditContact(false); st.reload() }} />}
         <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4 [&_dd]:break-all">
           <div><dt className="label">Email</dt><dd className={s.email_valid ? '' : 'text-red-600'}>{s.email || '—'}</dd></div>
           <div><dt className="label">Mobile</dt><dd className={s.mobile_valid ? '' : 'text-red-600'}>{s.mobile || '—'}</dd></div>

@@ -70,10 +70,28 @@ class Settings(BaseSettings):
     # test inboxes. Every other recipient (real students, other staff) is never contacted: the message is kept in
     # the Test Outbox only. Requires EMAIL_MODE=smtp + SMTP settings (incl. password).
     test_allowed_recipients: str = ""
+    # Same for WhatsApp: while the lock is on, real WhatsApp messages go ONLY to these numbers (comma separated,
+    # e.g. 9876543210 or +919876543210). Every other student's message is only recorded as simulated.
+    # Requires WHATSAPP_MODE=production + WHATSAPP_PHONE_NUMBER_ID + WHATSAPP_ACCESS_TOKEN.
+    test_allowed_whatsapp: str = ""
 
     @property
     def test_allowlist(self) -> set[str]:
         return {a.strip().lower() for a in self.test_allowed_recipients.split(",") if a.strip()}
+
+    @property
+    def test_whatsapp_allowlist(self) -> set[str]:
+        from .services.normalize import normalize_phone
+        out = set()
+        for a in self.test_allowed_whatsapp.split(","):
+            phone, ok = normalize_phone(a)
+            if phone and ok:
+                out.add(phone)
+        return out
+
+    @property
+    def whatsapp_ready(self) -> bool:
+        return bool(self.whatsapp_access_token and self.whatsapp_phone_number_id)
 
     @property
     def smtp_ready(self) -> bool:
@@ -119,7 +137,12 @@ class Settings(BaseSettings):
 
     @property
     def effective_whatsapp_mode(self) -> str:
-        return self.whatsapp_mode if self.allow_real_sending else "simulation"
+        """production (live) | test_allowlist (real send only to allowed test numbers) | simulation."""
+        if self.allow_real_sending:
+            return self.whatsapp_mode
+        if self.whatsapp_mode == "production" and self.whatsapp_ready and self.test_whatsapp_allowlist:
+            return "test_allowlist"
+        return "simulation"
 
     @property
     def is_sqlite(self) -> bool:

@@ -82,6 +82,10 @@ export default function Integrations() {
             <h2 className="h2">WhatsApp Business Cloud API</h2>
             <div>Mode: <b className={d.whatsapp.mode === 'simulation' ? 'text-violet-700' : 'text-emerald-700'}>{d.whatsapp.mode}</b></div>
             <div>Credentials configured: {d.whatsapp.configured ? 'Yes' : 'No'}</div>
+            <div>Test numbers allowed: {d.whatsapp.test_numbers}</div>
+            <p className="text-xs text-slate-500">{d.whatsapp.mode === 'test_allowlist'
+              ? 'Test mode: only the numbers in TEST_ALLOWED_WHATSAPP get real WhatsApp messages; all other students\' messages are only recorded as simulated.'
+              : d.whatsapp.mode === 'simulation' ? 'Simulation: no WhatsApp message leaves the CRM (see docs/WHATSAPP_SETUP.md to test with your own number).' : 'Live: messages go to students.'}</p>
             <div>Webhook URL: <code className="break-all">{d.whatsapp.webhook_url}</code></div>
             <div>Verify token set: {d.whatsapp.verify_token_set ? 'Yes' : 'No'}</div>
           </div>

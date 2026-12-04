@@ -96,6 +96,90 @@ def test_whatsapp_locked(monkeypatch):
     assert r.status == "simulated" and not called
 
 
+def test_whatsapp_test_numbers_only(monkeypatch):
+    """Test-mode lock + TEST_ALLOWED_WHATSAPP: only the listed numbers get a real WhatsApp message."""
+    import httpx
+    s = get_settings()
+    for k, v in {"whatsapp_mode": "production", "whatsapp_access_token": "x", "whatsapp_phone_number_id": "1",
+                 "allow_real_sending": False, "test_allowed_whatsapp": "98765 43210, bad"}.items():
+        monkeypatch.setattr(s, k, v)
+    sent = []
+
+    def post(url, json=None, headers=None, timeout=None):
+        sent.append(json["to"])
+        return httpx.Response(200, json={"messages": [{"id": "wamid.1"}]})
+    monkeypatch.setattr(whatsapp.httpx, "post", post)
+    assert s.effective_whatsapp_mode == "test_allowlist" and s.test_whatsapp_allowlist == {"+919876543210"}
+    for number in ("+91 98765-43210", "09876543210", "919876543210"):  # the same test number, written differently
+        r = whatsapp.send_template(number, "hello_world", "en_US")
+        assert r.status == "sent" and r.mode == "test_allowlist"
+    assert sent == ["919876543210"] * 3
+    r = whatsapp.send_template("+919811111111", "hello_world", "en_US")  # a real student: never contacted
+    assert r.status == "simulated" and len(sent) == 3
+    # without a test number, or without credentials -> everything simulated
+    monkeypatch.setattr(s, "test_allowed_whatsapp", "")
+    assert s.effective_whatsapp_mode == "simulation"
+    monkeypatch.setattr(s, "test_allowed_whatsapp", "9876543210")
+    monkeypatch.setattr(s, "whatsapp_access_token", "")
+    assert s.effective_whatsapp_mode == "simulation"
+    assert whatsapp.send_template("9876543210", "hello_world").status == "simulated" and len(sent) == 3
+
+
+def test_whatsapp_from_lead_uses_approved_templates(client, admin, monkeypatch):
+    """Student profile: add the number + WhatsApp consent, then send an approved template to only the test phone."""
+    import httpx
+    from sqlalchemy import select
+
+    from app.db import SessionLocal
+    from app.models import CommunicationLog, Course, CourseLead, Student, Tenant
+    s = get_settings()
+    for k, v in {"whatsapp_mode": "production", "whatsapp_access_token": "x", "whatsapp_phone_number_id": "1",
+                 "allow_real_sending": False, "test_allowed_whatsapp": "9876500001"}.items():
+        monkeypatch.setattr(s, k, v)
+    sent = []
+    monkeypatch.setattr(whatsapp.httpx, "post", lambda url, json=None, **k: sent.append(json) or httpx.Response(
+        200, json={"messages": [{"id": f"wamid.{len(sent)}"}]}))
+    with SessionLocal() as db:
+        tnt = db.scalar(select(Tenant.id).limit(1))
+        course = db.scalar(select(Course.id).where(Course.tenant_id == tnt).limit(1))
+        ids = []
+        for i in range(2):
+            st = Student(tenant_id=tnt, full_name=f"WA Student {i}", email=f"wa{i}@example.org", email_valid=True,
+                         qualification="MBA", data_source="test")
+            db.add(st)
+            db.flush()
+            lead = CourseLead(tenant_id=tnt, student_id=st.id, course_id=course, status="new")
+            db.add(lead)
+            db.flush()
+            ids.append((st.id, lead.id))
+        db.commit()
+    (s0, l0), (s1, l1) = ids
+    send = {"channel": "whatsapp", "whatsapp_template": "hello_world", "whatsapp_language": "en_US"}
+    assert client.post(f"/api/leads/{l0}/send", headers=admin, json=send).status_code == 400  # no number / consent yet
+    for sid, phone in ((s0, "98765 00001"), (s1, "9876500002")):
+        r = client.patch(f"/api/students/{sid}", headers=admin, json={"mobile": phone, "whatsapp_opt_in": True})
+        assert r.status_code == 200 and r.json()["whatsapp_opt_in"] is True
+    try:
+        r = client.patch("/api/settings", headers=admin, json={"whatsapp_templates": [
+            {"name": "hello_world", "language": "en_US", "params": 0, "description": "Meta test"}]})
+        assert r.status_code == 200, r.text
+        assert client.get("/api/whatsapp/templates", headers=admin).json()[0]["name"] == "hello_world"
+        bad = client.post(f"/api/leads/{l0}/send", headers=admin, json={**send, "whatsapp_language": "en"})
+        assert bad.status_code == 400 and "approved" in bad.json()["detail"] and not sent
+        r = client.post(f"/api/leads/{l0}/send", headers=admin, json=send)  # the allowed test phone
+        assert r.json() == {"status": "sent", "error": None, "simulated": False}
+        assert sent[0]["to"] == "919876500001" and sent[0]["template"]["language"]["code"] == "en_US"
+        r = client.post(f"/api/leads/{l1}/send", headers=admin, json=send)  # any other number: never contacted
+        assert r.json()["simulated"] is True and len(sent) == 1
+        with SessionLocal() as db:
+            logs = {lg.lead_id: lg for lg in db.scalars(select(CommunicationLog).where(
+                CommunicationLog.lead_id.in_([l0, l1]), CommunicationLog.channel == "whatsapp"))}
+            assert logs[l0].outcome == "sent" and logs[l1].simulated is True
+            assert db.get(CourseLead, l0).status == "contacted"
+    finally:
+        client.patch("/api/settings", headers=admin, json={"whatsapp_templates": []})
+
+
 def test_startup_never_recreates_renamed_employees_or_courses(client):
     """Regression: renaming an employee's email used to make startup re-create the 'missing' original."""
     from app.db import SessionLocal

@@ -16,6 +16,7 @@ from ..models import (
 )
 from ..security import audit, get_current_user, require_manager
 from ..services import email_tracking, whatsapp
+from ..services.campaigns import validate_whatsapp_template
 from ..services.excel_export import lead_extras, leads_workbook, safe_filename
 from ..services.leads import change_status, create_leads_for_students
 from ..services.segmentation import build_condition, student_query
@@ -278,6 +279,11 @@ def send_message(lead_id: int, body: MessageIn, user: User = Depends(get_current
             raise HTTPException(400, "Student has no WhatsApp opt-in or valid number")
         if not body.whatsapp_template:
             raise HTTPException(400, "An approved template name is required")
+        try:
+            validate_whatsapp_template(db, lead.tenant_id, body.whatsapp_template, body.whatsapp_language,
+                                       body.whatsapp_params)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
         res = whatsapp.send_template(st.mobile, body.whatsapp_template, body.whatsapp_language, body.whatsapp_params)
         status, err = res.status, res.error
         content = f"Template {body.whatsapp_template} {body.whatsapp_params}"

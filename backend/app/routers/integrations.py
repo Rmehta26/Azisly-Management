@@ -16,7 +16,7 @@ from ..models import (
     AuditLog, CampaignRecipient, CommunicationLog, ConsentRecord, CourseLead, Integration, Student,
     SuppressionEntry, Tenant, User, WhatsAppEvent,
 )
-from ..security import audit, require_admin, require_manager
+from ..security import audit, get_current_user, require_admin, require_manager
 from ..services import engagement, mergo, whatsapp
 from ..services.importer import store_upload
 from ..services.leads import auto_advance
@@ -37,7 +37,7 @@ def integrations(user: User = Depends(require_manager), db: Session = Depends(ge
                   "from_address": s.email_from_address, "smtp_host": s.smtp_host or None,
                   "note": "Simulation writes messages to the Test Outbox and never reports them as delivered."},
         "whatsapp": {"mode": s.effective_whatsapp_mode, "configured_mode": s.whatsapp_mode,
-                     "configured": bool(s.whatsapp_access_token and s.whatsapp_phone_number_id),
+                     "configured": s.whatsapp_ready, "test_numbers": len(s.test_whatsapp_allowlist),
                      "webhook_url": "/api/webhooks/whatsapp", "verify_token_set": bool(s.whatsapp_verify_token)},
         "mergo": {"mode": "google_sheet",
                   "note": "Mergo (mergo.app) sends from a Google Sheet and has no API. Export recipients from a "
@@ -45,6 +45,12 @@ def integrations(user: User = Depends(require_manager), db: Session = Depends(ge
                           "download the sheet (with its 'Merge status' column) and import it here."},
         "stored": {k: {"mode": v.mode, "enabled": v.is_enabled, "config": v.config} for k, v in rows.items()},
     }
+
+
+@router.get("/whatsapp/templates")
+def whatsapp_templates(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Approved WhatsApp templates, for the send form (salespeople too)."""
+    return get_tenant_settings(db, user.tenant_id)["whatsapp_templates"]
 
 
 @router.get("/settings")

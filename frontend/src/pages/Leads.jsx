@@ -126,7 +126,8 @@ export function LeadModal({ id, onClose }) {
   const [note, setNote] = useState('')
   const [fu, setFu] = useState('')
   const [act, setAct] = useState({ channel: 'call', content: '', outcome: '' })
-  const [msg, setMsg] = useState({ channel: 'email', subject: '', body: '', whatsapp_template: '', whatsapp_params: '' })
+  const [msg, setMsg] = useState({ channel: 'email', subject: '', body: '', whatsapp_template: '', whatsapp_language: 'en', whatsapp_params: '' })
+  const waTemplates = useAsync(() => api('/whatsapp/templates'), [])
   const [info, setInfo] = useState(null)
   const [err, setErr] = useState(null)
   const l = lead.data
@@ -169,15 +170,26 @@ export function LeadModal({ id, onClose }) {
               <select className="input max-w-[10rem]" value={msg.channel} onChange={(e) => setMsg({ ...msg, channel: e.target.value })}><option value="email">Email</option><option value="whatsapp">WhatsApp</option></select>
               {msg.channel === 'email'
                 ? <input className="input" placeholder="Subject" value={msg.subject} onChange={(e) => setMsg({ ...msg, subject: e.target.value })} />
-                : <input className="input" placeholder="Approved template name" value={msg.whatsapp_template} onChange={(e) => setMsg({ ...msg, whatsapp_template: e.target.value })} />}
+                : waTemplates.data?.length
+                  ? <select className="input" value={`${msg.whatsapp_template}|${msg.whatsapp_language}`} onChange={(e) => { const [n, lang] = e.target.value.split('|'); setMsg({ ...msg, whatsapp_template: n, whatsapp_language: lang }) }}>
+                      <option value="|en">Choose an approved template…</option>
+                      {waTemplates.data.map((t) => <option key={`${t.name}|${t.language}`} value={`${t.name}|${t.language}`}>{t.name} ({t.language}){t.description ? ` — ${t.description}` : ''}</option>)}</select>
+                  : <>
+                      <input className="input" placeholder="Approved template name" value={msg.whatsapp_template} onChange={(e) => setMsg({ ...msg, whatsapp_template: e.target.value })} />
+                      <input className="input max-w-[7rem]" placeholder="Language" value={msg.whatsapp_language} onChange={(e) => setMsg({ ...msg, whatsapp_language: e.target.value })} />
+                    </>}
             </div>
             {msg.channel === 'email'
               ? <textarea className="input" rows={3} value={msg.body} onChange={(e) => setMsg({ ...msg, body: e.target.value })} />
-              : <input className="input" placeholder="Template parameters, comma separated" value={msg.whatsapp_params} onChange={(e) => setMsg({ ...msg, whatsapp_params: e.target.value })} />}
+              : (() => {
+                  const t = (waTemplates.data || []).find((x) => x.name === msg.whatsapp_template && x.language === msg.whatsapp_language)
+                  return t && t.params === 0 ? <p className="text-xs text-slate-500">This template has no fields to fill in.</p>
+                    : <input className="input" placeholder={t ? `${t.params} value(s) for the template, comma separated` : 'Template parameters, comma separated'} value={msg.whatsapp_params} onChange={(e) => setMsg({ ...msg, whatsapp_params: e.target.value })} />
+                })()}
             <button className="btn" onClick={() => run(async () => {
               const r = await api(`/leads/${id}/send`, { method: 'POST', body: { ...msg, whatsapp_params: msg.whatsapp_params ? msg.whatsapp_params.split(',').map((s) => s.trim()) : [] } })
               if (r.status === 'failed') throw new Error(r.error)
-              setInfo(r.simulated ? 'Simulated — not delivered (simulation mode).' : 'Accepted by provider.')
+              setInfo(r.simulated ? 'Not sent to the student (test mode) — recorded in the history as simulated.' : 'Accepted by the provider.')
             }, null)}>Send</button>
           </div>
         </div>
