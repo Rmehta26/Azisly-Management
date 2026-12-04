@@ -163,9 +163,11 @@ def mergo_export_file(db: Session, rule: FollowUpRule) -> tuple[bytes, str, int]
     from .excel_export import safe_filename, table_workbook
     if rule.action != "mergo_export":
         raise ValueError("This rule's action is not 'export for Mergo'")
+    from .campaigns import test_lock_rows
     res = run_rule(db, rule)
+    rows = test_lock_rows(res["export_rows"])  # test mode: only the allowed test inboxes
     name = safe_filename("Mergo_followup", rule.name, datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")) + ".xlsx"
-    return table_workbook("Follow-up", MERGO_COLUMNS, res["export_rows"]), name, len(res["export_rows"])
+    return table_workbook("Follow-up", MERGO_COLUMNS, rows), name, len(rows)
 
 
 def run_all(db: Session, tenant_id: int) -> list[dict]:

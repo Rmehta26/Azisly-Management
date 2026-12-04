@@ -186,8 +186,8 @@ export default function Outreach() {
 
       <Step n="4" title="Email">
         <div className="flex flex-wrap gap-4 text-sm">
-          <label><input type="radio" checked={delivery === 'mergo'} onChange={() => setDelivery('mergo')} /> Send with <b>Mergo</b> (Gmail add-on)</label>
-          <label><input type="radio" checked={delivery === 'platform'} onChange={() => setDelivery('platform')} /> Send from this platform (SMTP)</label>
+          <label><input type="radio" checked={delivery === 'mergo'} onChange={() => setDelivery('mergo')} /> Send with <b>Mergo</b> (Gmail add-on — the CRM only prepares a file; you send it from Gmail)</label>
+          <label><input type="radio" checked={delivery === 'platform'} onChange={() => setDelivery('platform')} /> Send from this platform (the CRM sends it)</label>
           <label><input type="radio" checked={delivery === 'none'} onChange={() => setDelivery('none')} /> No email</label>
         </div>
         {delivery !== 'none' && (
@@ -312,6 +312,7 @@ function OutreachResult({ o }) {
       {o.email_campaign?.delivery === 'mergo' && (
         <div className="space-y-2">
           <div className="font-semibold">Send the email with Mergo</div>
+          {o.email_campaign.mergo_test_only && <div className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-amber-800">Test mode: the Mergo file contains only your allowed test inboxes — no real student is in it.</div>}
           <ol className="ml-5 list-decimal space-y-1">
             <li>Download the Mergo file{o.email_campaign.mergo_files > 1 ? 's (one per day, Gmail sends up to ~2,000/day)' : ''}: <MergoButtons o={o} /></li>
             <li>Upload it to Google Drive and open it with Google Sheets.</li>

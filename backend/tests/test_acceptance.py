@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from openpyxl import Workbook, load_workbook
 
+from app.config import get_settings
 from app.db import SessionLocal
 from app.models import AssignmentNotification, CampaignRecipient, CourseLead, EmailEvent, LeadAssignment
 from app.services import assignment as engine
@@ -593,7 +594,7 @@ def test_13_dpdp_erasure(client, admin):
 
 
 # --------------------------------------------------------------------------- Course Outreach (the core workflow)
-def test_14_course_outreach_end_to_end(client, admin, employees, tmp_path):
+def test_14_course_outreach_end_to_end(client, admin, employees, tmp_path, monkeypatch):
     """Admin: B.Tech batch 2023 -> BDM. Select all (minus 2), assign to all four employees, export for Mergo,
     WhatsApp to students with consent; import Mergo's sheet back; follow up opened / responded students."""
     bdm = S["bdm"]
@@ -657,6 +658,15 @@ def test_14_course_outreach_end_to_end(client, admin, employees, tmp_path):
                 CourseLead.assigned_employee_id.is_not(None)).all():
             per_student.setdefault(sid, set()).add(emp)
         assert all(len(v) == 1 for v in per_student.values())
+
+    # Test mode: Mergo sends from Gmail (outside the CRM), so the file holds only the allowed test inboxes
+    s = get_settings()
+    assert s.allow_real_sending is False
+    xl = client.get(f"/api/campaigns/{o['email_campaign_id']}/mergo-export", headers=admin)
+    assert xl.status_code == 200 and load_workbook(io.BytesIO(xl.content)).active.max_row == 1  # header only
+    mine = client.get(f"/api/outreach/{o['id']}", headers=admin).json()
+    assert mine["email_campaign"]["mergo_test_only"] is True and mine["email_campaign"]["mergo_files"] == 1
+    monkeypatch.setattr(s, "allow_real_sending", True)  # live: every student (nothing is sent by this download)
 
     # Mergo file: Email Address + merge-tag columns, owner per row
     xl = client.get(f"/api/campaigns/{o['email_campaign_id']}/mergo-export", headers=admin)
@@ -751,6 +761,7 @@ def test_14b_assign_only_engaged_students(client, admin, employees, monkeypatch)
     unassigned = client.get("/api/leads", headers=admin, params={"course_id": catf, "unassigned": True}).json()["total"]
     assert unassigned >= 5  # nothing was handed out at launch
 
+    monkeypatch.setattr(get_settings(), "allow_real_sending", True)  # full Mergo file (test mode: test inboxes only)
     xl = client.get(f"/api/campaigns/{o['email_campaign_id']}/mergo-export", headers=admin)
     ws = load_workbook(io.BytesIO(xl.content)).active
     header = [c.value for c in ws[1]]

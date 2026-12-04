@@ -118,6 +118,10 @@ def _outreach(db: Session, o: Outreach) -> dict:
                 size = int(get_tenant_settings(db, o.tenant_id)["mergo_batch_size"])
                 d[key]["mergo_files"] = math.ceil(n / size) if n else 0
                 d[key]["mergo_batch_size"] = size
+                from ..config import get_settings
+                if not get_settings().allow_real_sending:  # test mode: one file with only the test inboxes
+                    d[key]["mergo_files"] = 1 if n else 0
+                    d[key]["mergo_test_only"] = True
     return d
 
 

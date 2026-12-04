@@ -366,11 +366,21 @@ def mergo_rows(db: Session, c: Campaign) -> list[list]:
     return rows
 
 
+def test_lock_rows(rows: list[list]) -> list[list]:
+    """Test-mode lock for Mergo files (Mergo sends from Gmail, outside this server): while ALLOW_REAL_SENDING is
+    false, the file only contains the allowed test inboxes (TEST_ALLOWED_RECIPIENTS), never real students."""
+    s = get_settings()
+    if s.allow_real_sending:
+        return rows
+    allowed = s.test_allowlist
+    return [r for r in rows if str(r[0] or "").strip().lower() in allowed]
+
+
 def mergo_export(db: Session, c: Campaign, part: int | None) -> tuple[bytes, str, int]:
     """Excel file for Mergo. Large lists are split into parts of `mergo_batch_size` (Gmail daily limit)."""
     from .excel_export import safe_filename, table_workbook
     size = int(get_tenant_settings(db, c.tenant_id)["mergo_batch_size"])
-    rows = mergo_rows(db, c)
+    rows = test_lock_rows(mergo_rows(db, c))
     parts = max(1, math.ceil(len(rows) / size))
     if part is not None:
         if not 1 <= part <= parts:
