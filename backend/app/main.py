@@ -10,7 +10,7 @@ from .config import BASE_DIR, get_settings, production_problems
 from .db import SessionLocal
 from .routers import (
     analytics, assignments, auth, campaigns, courses, email_tracking, employees, followups, imports, integrations,
-    internal, jobs, leads, outbox, outreach, students,
+    internal, jobs, lead_sheets, leads, outbox, outreach, students,
 )
 from .seed import init_db, seed
 
@@ -59,7 +59,7 @@ async def clear_outdated_app_cache(request, call_next):
 
 
 for r in (auth, students, imports, courses, leads, employees, assignments, campaigns, followups, jobs,
-          integrations, analytics, outreach, outbox, email_tracking, internal):
+          integrations, analytics, outreach, outbox, email_tracking, internal, lead_sheets):
     app.include_router(r.router)
 
 

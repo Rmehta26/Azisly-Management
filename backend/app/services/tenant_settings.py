@@ -18,6 +18,9 @@ DEFAULTS = {
     # Rows per Mergo export file: keep at or below the Gmail account's daily sending limit
     # (about 2,000/day for Google Workspace, 500/day for personal Gmail).
     "mergo_batch_size": 2000,
+    # Each salesperson gets their own Google Sheet of assigned leads (synced both ways every few minutes).
+    # Turned on by an admin in Settings -> Integrations once Google is connected.
+    "lead_sheets_enabled": False,
 }
 
 _TEMPLATE_NAME = re.compile(r"^[a-z0-9_]{1,512}$")

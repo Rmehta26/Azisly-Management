@@ -17,14 +17,22 @@ celery_app.conf.update(
         "campaign-queues": {"task": "azisly.process_all_campaign_queues", "schedule": 300.0},
         "notification-retries": {"task": "azisly.retry_due_notifications", "schedule": 60.0},
         "follow-up-rules": {"task": "azisly.run_follow_up_rules", "schedule": 3600.0},
+        "lead-sheets": {"task": "azisly.sync_lead_sheets", "schedule": 300.0},
     },
 )
 
 
 @celery_app.task(name="azisly.process_assignment_batch")
 def process_assignment_batch(batch_id: int) -> list[int]:
+    from sqlalchemy import select
+    from .models import AssignmentBatch, LeadAssignment
+    from .services.lead_sheets import sync_employees
     from .services.notifications import create_batch_notifications, send_notification
     with SessionLocal() as db:
+        batch = db.get(AssignmentBatch, batch_id)
+        if batch:  # new leads appear in each salesperson's Google Sheet (created if switched on) before the email
+            sync_employees(db, batch.tenant_id, db.scalars(select(LeadAssignment.employee_id).where(
+                LeadAssignment.batch_id == batch_id)).all())
         ids = create_batch_notifications(db, batch_id)
         for nid in ids:
             send_notification(db, nid)
@@ -77,6 +85,13 @@ def run_follow_up_rules() -> int:
         for tid in tids:
             run_all(db, tid)
         return len(tids)
+
+
+@celery_app.task(name="azisly.sync_lead_sheets")
+def sync_lead_sheets() -> int:
+    from .services.lead_sheets import sync_all
+    with SessionLocal() as db:
+        return sync_all(db)
 
 
 @celery_app.task(name="azisly.stage_import")

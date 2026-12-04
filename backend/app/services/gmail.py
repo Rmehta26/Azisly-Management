@@ -32,7 +32,10 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://gmail.googleapis.com/gmail/v1/users/me"
 PUBSUB = "https://pubsub.googleapis.com/v1"
 SCOPES = ["https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/gmail.readonly",
-          "openid", "email"]
+          "openid", "email",
+          # Employees' lead Google Sheets: access ONLY to the files this CRM creates (not the rest of Drive)
+          "https://www.googleapis.com/auth/drive.file"]
+DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"
 PUBSUB_SCOPE = "https://www.googleapis.com/auth/pubsub"
 _tokens: dict[int, tuple[str, float]] = {}  # tenant -> (access token, expiry) in memory only
 
@@ -158,14 +161,23 @@ def disconnect(db: Session, conn: GmailConnection) -> None:
 
 
 # --------------------------------------------------------------------------- Gmail API calls
-def _api(db: Session, conn: GmailConnection, method: str, path: str, **kw) -> dict:
-    r = _google(method, f"{API}{path}", access_token(db, conn), **kw)
+def call(db: Session, conn: GmailConnection, method: str, url: str, what: str = "Google API", **kw) -> dict:
+    """Authorised call to any Google API with the connected account (Gmail, Sheets, Drive)."""
+    r = _google(method, url, access_token(db, conn), **kw)
     if r.status_code == 401:  # token revoked / expired early -> refresh once
         _tokens.pop(conn.tenant_id, None)
-        r = _google(method, f"{API}{path}", access_token(db, conn), **kw)
+        r = _google(method, url, access_token(db, conn), **kw)
     if r.status_code >= 400:
-        raise GmailError(f"Gmail API {r.status_code}: {r.text[:300]}")
+        raise GmailError(f"{what} {r.status_code}: {r.text[:300]}")
     return r.json() if r.content else {}
+
+
+def has_scope(conn: GmailConnection | None, scope: str) -> bool:
+    return bool(conn) and scope in (conn.scopes or "").split()
+
+
+def _api(db: Session, conn: GmailConnection, method: str, path: str, **kw) -> dict:
+    return call(db, conn, method, f"{API}{path}", "Gmail API", **kw)
 
 
 def send_raw(db: Session, conn: GmailConnection, raw: bytes) -> dict:

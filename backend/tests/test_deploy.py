@@ -29,16 +29,17 @@ def test_timed_jobs_run_without_celery(client, monkeypatch):
     from app import worker
     from app.services import email_jobs
     calls = []
-    for name in ("process_all_campaign_queues", "retry_due_notifications", "run_follow_up_rules"):
+    for name in ("process_all_campaign_queues", "retry_due_notifications", "run_follow_up_rules", "sync_lead_sheets"):
         monkeypatch.setattr(worker, name, lambda n=name: calls.append(n))
     monkeypatch.setattr(email_jobs, "_last_run", {})
     t0 = datetime(2026, 12, 4, 6, 0, tzinfo=timezone.utc)
-    assert email_jobs.run_periodic(t0) == ["campaign_queues", "notification_retries", "follow_up_rules"]
+    assert email_jobs.run_periodic(t0) == ["campaign_queues", "notification_retries", "follow_up_rules", "lead_sheets"]
     assert email_jobs.run_periodic(t0 + timedelta(seconds=30)) == []
     assert email_jobs.run_periodic(t0 + timedelta(minutes=1)) == ["notification_retries"]
-    assert email_jobs.run_periodic(t0 + timedelta(minutes=5)) == ["campaign_queues", "notification_retries"]
+    assert email_jobs.run_periodic(t0 + timedelta(minutes=5)) == ["campaign_queues", "notification_retries",
+                                                                  "lead_sheets"]
     assert email_jobs.run_periodic(t0 + timedelta(minutes=60)) == ["campaign_queues", "notification_retries",
-                                                                   "follow_up_rules"]
+                                                                   "follow_up_rules", "lead_sheets"]
     assert calls.count("run_follow_up_rules") == 2
     monkeypatch.setattr(get_settings(), "redis_url", "redis://broker:6379/0")  # Celery beat present: skip
     assert email_jobs.run_periodic(t0 + timedelta(hours=5)) == []

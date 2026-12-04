@@ -14,7 +14,8 @@ from ..models import (
     AssignmentBatch, AssignmentNotification, Course, CourseLead, Employee, LeadAssignment, User,
 )
 from .email_provider import Attachment, send_email
-from .excel_export import leads_workbook, safe_filename
+from .excel_export import lead_extras, leads_workbook, safe_filename
+from .lead_sheets import sheet_url
 from .tenant_settings import get_tenant_settings
 
 SUBJECT_TPL = "New Leads Assigned to You – {course_name} – Azisly.ai"
@@ -31,7 +32,7 @@ Assignment Details:
 - Assigned By: {admin_name}
 {course_breakdown}
 The attached Excel file contains the complete details of your assigned students.
-
+{sheet_line}
 Please log in to the Azisly.ai CRM dashboard to view your leads, update their statuses, contact students, and manage follow-ups.
 {dashboard_url}
 
@@ -99,6 +100,8 @@ def create_batch_notifications(db: Session, batch_id: int) -> list[int]:
             total_leads=len(group_leads),
             assignment_date=as_utc(batch.created_at).astimezone(timezone(timedelta(hours=5, minutes=30))).strftime("%d %b %Y, %I:%M %p IST"),
             admin_name=admin_name, course_breakdown=breakdown,
+            sheet_line=(f"\nYour Google Sheet (always up to date; changes you make there are saved to the CRM "
+                        f"automatically):\n{url}\n" if (url := sheet_url(db, batch.tenant_id, emp_id)) else ""),
             dashboard_url=get_settings().public_app_url,
         )
         notif = AssignmentNotification(
@@ -111,7 +114,7 @@ def create_batch_notifications(db: Session, batch_id: int) -> list[int]:
         db.add(notif)
         db.flush()
         path = _notif_dir(batch.tenant_id) / f"{notif.id}_{filename}"
-        path.write_bytes(leads_workbook(by_course))
+        path.write_bytes(leads_workbook(by_course, lead_extras(db, [l.id for l in group_leads])))
         notif.excel_path = str(path)
         db.execute(update(LeadAssignment).where(LeadAssignment.id.in_([a.id for a in group]))
                    .values(notification_id=notif.id).execution_options(synchronize_session=False))

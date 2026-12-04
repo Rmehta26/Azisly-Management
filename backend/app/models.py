@@ -417,6 +417,27 @@ class GmailConnection(TenantMixin, Base):
     connected_at: Mapped[datetime] = _ts(default=utcnow)
 
 
+class LeadSheet(TenantMixin, Base):
+    """An employee's own Google Sheet of assigned leads. The CRM writes their leads into it and reads their edits
+    back every few minutes (dropdowns + date pickers), so both dashboards stay current without uploading files."""
+    __tablename__ = "lead_sheets"
+    __table_args__ = (UniqueConstraint("tenant_id", "employee_id", name="uq_lead_sheet_employee"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("employees.id"), index=True)
+    spreadsheet_id: Mapped[str] = mapped_column(String(100))
+    url: Mapped[str] = mapped_column(String(500))
+    sheet_gid: Mapped[int] = mapped_column(Integer, default=0)
+    shared_with: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="active")  # active | error
+    data_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)  # what the sheet shows now
+    row_messages: Mapped[dict] = mapped_column(JSON, default=dict)  # lead code -> problem found in the sheet
+    last_pushed_at: Mapped[datetime | None] = _ts(nullable=True)
+    last_pulled_at: Mapped[datetime | None] = _ts(nullable=True)
+    last_changes: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = _ts(default=utcnow)
+
+
 class WhatsAppEvent(TenantMixin, Base):
     __tablename__ = "whatsapp_events"
     id: Mapped[int] = mapped_column(primary_key=True)

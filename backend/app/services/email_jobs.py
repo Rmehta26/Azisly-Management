@@ -55,7 +55,8 @@ _last_run: dict[str, datetime] = {}
 
 
 def run_periodic(now: datetime | None = None) -> list[str]:
-    """Campaign batches (5 min), notification retries (1 min), automatic follow-up rules (60 min)."""
+    """Campaign batches (5 min), notification retries (1 min), automatic follow-up rules (60 min),
+    employees' lead Google Sheets (5 min)."""
     if get_settings().broker_url:
         return []  # Celery beat handles them
     from .. import worker
@@ -63,7 +64,8 @@ def run_periodic(now: datetime | None = None) -> list[str]:
     done = []
     for name, minutes, task in (("campaign_queues", 5, worker.process_all_campaign_queues),
                                 ("notification_retries", 1, worker.retry_due_notifications),
-                                ("follow_up_rules", 60, worker.run_follow_up_rules)):
+                                ("follow_up_rules", 60, worker.run_follow_up_rules),
+                                ("lead_sheets", 5, worker.sync_lead_sheets)):
         last = _last_run.get(name)
         if last is None or now - last >= timedelta(minutes=minutes) - timedelta(seconds=5):
             _last_run[name] = now

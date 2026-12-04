@@ -1,7 +1,55 @@
 import { useState } from 'react'
 import { api, fmtDate } from '../api'
+import { useAuth } from '../App'
 import { ErrorBox, Notice, useAsync } from '../components/ui'
 import { GmailCard } from '../components/EmailTracking'
+
+// Each salesperson's own Google Sheet of assigned leads, synced both ways with the CRM.
+function LeadSheetsCard() {
+  const { user } = useAuth()
+  const ov = useAsync(() => api('/lead-sheets'), [])
+  const [busy, setBusy] = useState(null)
+  const [err, setErr] = useState(null)
+  const run = async (key, fn) => {
+    setErr(null); setBusy(key)
+    try { await fn(); ov.reload() } catch (e) { setErr(e.message) } finally { setBusy(null) }
+  }
+  const d = ov.data
+  return (
+    <div className="card space-y-2 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="h2">Google Sheets for salespeople</h2>
+          <p className="text-xs text-slate-500">Each salesperson gets their own Google Sheet of assigned leads (shared with their company email), with dropdowns and a date calendar.
+            Their edits are saved to the CRM every 5 minutes, so the admin and employee dashboards update by themselves. New leads appear in the sheet, reassigned leads leave it.</p>
+        </div>
+        {d && user.role === 'admin' && (d.enabled
+          ? <button className="btn-secondary" disabled={!!busy} onClick={() => run('off', () => api('/lead-sheets/disable', { method: 'POST' }))}>Switch off</button>
+          : <button className="btn" disabled={!!busy || !!d.problem} onClick={() => run('on', () => api('/lead-sheets/enable', { method: 'POST' }))}>{busy === 'on' ? 'Creating sheets…' : 'Switch on'}</button>)}
+      </div>
+      <ErrorBox error={ov.error || err} />
+      {d?.problem && <Notice tone="amber">{d.problem}</Notice>}
+      {d && (
+        <div className="overflow-x-auto">
+          <table className="table">
+            <thead><tr><th>Salesperson</th><th>Leads</th><th>Sheet</th><th>Last synced</th><th>Rows not saved</th><th></th></tr></thead>
+            <tbody>{d.employees.map((e) => (
+              <tr key={e.employee_id}>
+                <td>{e.employee_name}<div className="text-xs text-slate-400">{e.email}</div></td>
+                <td>{e.leads}</td>
+                <td>{e.sheet ? <><a className="text-brand-700 hover:underline" href={e.sheet.url} target="_blank" rel="noreferrer">Open</a>
+                  {e.sheet.status === 'error' && <div className="text-xs text-red-700">{e.sheet.last_error}</div>}</> : <span className="text-slate-400">—</span>}</td>
+                <td>{e.sheet?.last_synced_at ? fmtDate(e.sheet.last_synced_at) : '—'}</td>
+                <td>{e.sheet ? e.sheet.problems : '—'}</td>
+                <td><button className="btn-secondary" disabled={!!busy || !!d.problem} onClick={() => run(e.employee_id, () => api(`/lead-sheets/employee/${e.employee_id}/sync`, { method: 'POST' }))}>
+                  {busy === e.employee_id ? 'Syncing…' : e.sheet ? 'Sync now' : 'Create sheet'}</button></td>
+              </tr>))}</tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
 
 export default function Integrations() {
   const s = useAsync(() => api('/integrations'), [])
@@ -45,6 +93,7 @@ export default function Integrations() {
         </div>
       )}
       <GmailCard />
+      <LeadSheetsCard />
       <form onSubmit={importMergo} className="card space-y-2">
         <h2 className="h2">Import Mergo results</h2>
         <p className="text-xs text-slate-500">Easiest: link the sheet once in Course Outreach → Past outreach → <b>Mergo sheet &amp; team</b> and the CRM reads it by itself every few minutes. Or by hand: in Google Sheets, open your Mergo campaign sheet and use File → Download → Microsoft Excel (.xlsx) or CSV, then import it here.

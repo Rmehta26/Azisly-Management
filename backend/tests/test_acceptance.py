@@ -256,7 +256,9 @@ def test_04b_combined_notification_mode(client, admin, employees):
     assert len(notifs) == 1 and notifs[0]["lead_count"] == 10 and notifs[0]["course_name"] == "Combined"
     assert "Multiple Courses" in notifs[0]["subject"]
     wb = load_workbook(io.BytesIO(client.get(f"/api/assignments/notifications/{notifs[0]['id']}/excel", headers=admin).content))
-    assert sorted(wb.sheetnames) == ["AI Corporate Analyst", "CATF", "How to update"]
+    assert sorted(ws.title for ws in wb.worksheets if ws.sheet_state == "visible") == [
+        "AI Corporate Analyst", "CATF", "How to update"]
+    assert wb["Lists"].sheet_state == "hidden"  # dropdown choices
     client.patch("/api/settings", headers=admin, json={"notification_grouping": "per_course"})
 
 
@@ -289,7 +291,7 @@ def test_05_employee_dashboard_privacy(client, admin, employees):
                              "reason": "x"}).status_code == 403
     # Own export contains only own leads
     wb = load_workbook(io.BytesIO(client.get("/api/leads/export", headers=rashmi).content))
-    total_rows = sum(ws.max_row - 1 for ws in wb.worksheets if ws.title != "How to update")
+    total_rows = sum(ws.max_row - 1 for ws in wb.worksheets if ws.title != "How to update" and ws.sheet_state == "visible")
     assert total_rows == 110
 
 
@@ -815,14 +817,24 @@ def test_15_employee_updates_leads_via_excel(client, admin, employees, tmp_path)
     assert "How to update" in wb.sheetnames
     ws = wb[wb.sheetnames[0]]
     hdr = [c.value for c in ws[1]]
-    assert {"Lead Status", "Interest Level", "Next Follow-up", "Notes"} <= set(hdr)
-    assert any("Lead Status" in "".join(str(x) for x in dv.sqref.ranges) or dv.formula1.startswith('"New')
-               for dv in ws.data_validations.dataValidation)  # dropdown present
+    assert {"Lead Status", "Interest Level", "Last Contacted", "Contacted Via", "Next Follow-up", "Follow-up Via",
+            "Notes"} <= set(hdr)
     col = {h: i + 1 for i, h in enumerate(hdr)}
+    # dropdowns on every choice column (lists on the hidden Lists sheet), date check on the date columns
+    dvs = {str(dv.sqref).split(":")[0].rstrip("0123456789"): dv for dv in ws.data_validations.dataValidation}
+    from openpyxl.utils import get_column_letter as L
+    for name in ("Lead Status", "Interest Level", "Contacted Via", "Follow-up Via"):
+        assert dvs[L(col[name])].type == "list" and dvs[L(col[name])].formula1.startswith("Lists!")
+    for name in ("Last Contacted", "Next Follow-up"):
+        assert dvs[L(col[name])].type == "date"
+    assert [c.value for c in wb["Lists"]["C"] if c.value][1:] == ["Call", "WhatsApp", "Email", "Meeting"]
     lead_a, lead_b = ws.cell(2, col["Lead ID"]).value, ws.cell(3, col["Lead ID"]).value
     ws.cell(2, col["Lead Status"]).value = "Interested"
-    ws.cell(2, col["Interest Level"]).value = "hot"
+    ws.cell(2, col["Interest Level"]).value = "Hot"
+    ws.cell(2, col["Last Contacted"]).value = datetime(2026, 12, 1, 11, 0)  # a real date cell
+    ws.cell(2, col["Contacted Via"]).value = "WhatsApp"
     ws.cell(2, col["Next Follow-up"]).value = "2026-12-20 15:30"
+    ws.cell(2, col["Follow-up Via"]).value = "Call"
     ws.cell(2, col["Notes"]).value = "Called - keen on BDM, send brochure"
     ws.cell(3, col["Lead Status"]).value = "Maybe later"  # invalid
     rashmi_lead = client.get("/api/leads", headers=admin, params={"assigned_employee_id": employees["Rashmi"]["id"],
@@ -840,8 +852,8 @@ def test_15_employee_updates_leads_via_excel(client, admin, employees, tmp_path)
     pv = prev.json()
     assert pv["applied"] is False and pv["leads_changed"] == 1
     assert {(c["field"], c["new"]) for c in pv["changes"]} == {
-        ("Lead Status", "Interested"), ("Interest Level", "hot"), ("Next Follow-up", "2026-12-20 15:30"),
-        ("Note added", "Called - keen on BDM, send brochure")}
+        ("Lead Status", "Interested"), ("Interest Level", "hot"), ("Last Contacted", "2026-12-01 11:00 (WhatsApp)"),
+        ("Next Follow-up", "2026-12-20 15:30 (Call)"), ("Note added", "Called - keen on BDM, send brochure")}
     errs = " | ".join(e["error"] for e in pv["errors"])
     assert "Unknown Lead Status 'Maybe later'" in errs and "not assigned to you" in errs
     detail = client.get(f"/api/leads/{int(lead_a.split('-')[1])}", headers=yatin).json()
@@ -853,8 +865,17 @@ def test_15_employee_updates_leads_via_excel(client, admin, employees, tmp_path)
     assert d["status"] == "interested" and d["interest_level"] == "hot"
     assert d["next_follow_up_at"].startswith("2026-12-20T10:00")  # 15:30 IST stored as 10:00 UTC
     assert d["status_history"][-1]["source"] == "excel"
-    assert any(c["content"] == "Called - keen on BDM, send brochure" for c in d["communications"])
-    assert any(f["due_at"].startswith("2026-12-20T10:00") for f in d["follow_ups"])
+    assert any(c["content"] == "Called - keen on BDM, send brochure" and c["channel"] == "whatsapp"
+               for c in d["communications"])
+    assert d["last_contacted_at"].startswith("2026-12-01T05:30")  # 11:00 IST
+    assert any(f["due_at"].startswith("2026-12-20T10:00") and f["channel"] == "call" for f in d["follow_ups"])
+    # the next Excel shows what was saved (dropdown values, dates, latest note)
+    wb2 = load_workbook(io.BytesIO(client.get("/api/leads/export", headers=yatin).content))
+    row = next(r for w in wb2.worksheets if w.sheet_state == "visible" for r in w.iter_rows(min_row=2, values_only=True)
+               if r[0] == lead_a)
+    assert row[col["Interest Level"] - 1] == "Hot" and row[col["Contacted Via"] - 1] == "WhatsApp"
+    assert row[col["Follow-up Via"] - 1] == "Call" and row[col["Notes"] - 1] == "Called - keen on BDM, send brochure"
+    assert row[col["Next Follow-up"] - 1] == datetime(2026, 12, 20, 15, 30)
     # dashboards reflect it immediately
     after = client.get("/api/analytics/dashboard", headers=yatin).json()["overview"]
     assert after["total_interested"] == before["total_interested"] + 1

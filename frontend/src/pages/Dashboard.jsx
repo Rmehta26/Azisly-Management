@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, download, fmtDate, STATUS_LABELS } from '../api'
 import { useAuth } from '../App'
 import { EmailTrackingSection } from '../components/EmailTracking'
 import { ErrorBox, Stat, useAsync } from '../components/ui'
+import { ExcelUpdateModal } from './Leads'
 
 // Personal lead tiles: used for a sales employee's dashboard and the "My leads" section of selling admins.
 function MyLeadTiles({ o }) {
@@ -21,11 +23,56 @@ function MyLeadTiles({ o }) {
   )
 }
 
+// The salesperson's own Google Sheet (kept in step with the CRM both ways) + Excel upload as the fallback.
+function MySheetCard({ onChanged }) {
+  const sheet = useAsync(() => api('/lead-sheets/mine'), [])
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  const [info, setInfo] = useState(null)
+  const [upload, setUpload] = useState(false)
+  const s = sheet.data?.sheet
+  const syncNow = async () => {
+    setErr(null); setInfo(null); setBusy(true)
+    try {
+      const r = await api('/lead-sheets/mine/sync', { method: 'POST' })
+      setInfo(r.last_changes ? `${r.last_changes} lead(s) updated from your sheet.` : 'Your sheet is up to date.')
+      sheet.reload(); onChanged()
+    } catch (e) { setErr(e.message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="card space-y-2 border-green-200 bg-green-50/40">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="h2">My Google Sheet</h2>
+          <p className="text-xs text-slate-500">
+            {s ? <>Update the orange columns there (dropdowns; double-click a date cell for the calendar). The CRM saves your changes every 5 minutes, or now with Sync now.
+              {s.last_synced_at && <> Last synced {fmtDate(s.last_synced_at)}.</>}</>
+              : sheet.data?.available ? 'Your sheet appears here once an admin switches on Google Sheets.'
+                : 'Google Sheets isn\'t set up yet. Meanwhile, download the Excel, edit the orange columns and upload it here.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {s && <a className="btn" href={s.url} target="_blank" rel="noreferrer">Open my Google Sheet</a>}
+          {s && <button className="btn-secondary" disabled={busy} onClick={syncNow}>{busy ? 'Syncing…' : 'Sync now'}</button>}
+          <button className="btn-secondary" onClick={() => setUpload(true)}>Upload updated Excel</button>
+        </div>
+      </div>
+      {s?.status === 'error' && <ErrorBox error={`Sheet sync problem: ${s.last_error}`} />}
+      {s?.problems > 0 && <p className="text-sm text-amber-700">{s.problems} row(s) in your sheet weren't saved — see the "CRM check" column.</p>}
+      <ErrorBox error={err} />
+      {info && <p className="text-sm text-green-700">{info}</p>}
+      {upload && <ExcelUpdateModal onClose={() => setUpload(false)} onApplied={onChanged} />}
+    </div>
+  )
+}
+
 // The salesperson's own assigned leads: latest 20 on the dashboard + the full list as an Excel download.
 function MyAssignedLeads({ employeeId }) {
   const params = employeeId ? { assigned_employee_id: [employeeId] } : {}
-  const { data, error, loading } = useAsync(() => api('/leads', { params: { ...params, page_size: 20 } }), [employeeId])
+  const { data, error, loading, reload } = useAsync(() => api('/leads', { params: { ...params, page_size: 20 } }), [employeeId])
   return (
+    <>
+    <MySheetCard onChanged={reload} />
     <div className="card space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -54,6 +101,7 @@ function MyAssignedLeads({ employeeId }) {
         </div>
       ) : <p className="text-sm text-slate-500">No leads are assigned to you yet.</p>)}
     </div>
+    </>
   )
 }
 

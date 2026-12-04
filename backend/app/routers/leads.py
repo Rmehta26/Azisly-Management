@@ -16,7 +16,7 @@ from ..models import (
 )
 from ..security import audit, get_current_user, require_manager
 from ..services import email_tracking, whatsapp
-from ..services.excel_export import leads_workbook, safe_filename
+from ..services.excel_export import lead_extras, leads_workbook, safe_filename
 from ..services.leads import change_status, create_leads_for_students
 from ..services.segmentation import build_condition, student_query
 from ..services.tenant_settings import get_tenant_settings
@@ -120,7 +120,7 @@ def export_leads(course_id: list[int] | None = Query(None), status: list[str] | 
     audit(db, user, "leads.export", details={"count": len(leads)})
     db.commit()
     name = safe_filename(user.full_name, "Leads") + ".xlsx"
-    return Response(leads_workbook(sheets),
+    return Response(leads_workbook(sheets, lead_extras(db, [l.id for l in leads])),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 

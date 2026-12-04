@@ -7,9 +7,12 @@ You need a Google Cloud project, created once by a Google Workspace admin of azi
 ## 1. Google Cloud project and APIs
 
 1. Go to https://console.cloud.google.com/ and create a project, for example **Azisly CRM**.
-2. Under **APIs & Services → Library**, enable both of these:
+2. Under **APIs & Services → Library**, enable all of these:
    - **Gmail API**
    - **Cloud Pub/Sub API**
+   - **Google Sheets API** and **Google Drive API**, for the salespeople's Google Sheets (see the end of this guide)
+
+These APIs are free. No billing account or prepayment is needed.
 
 ## 2. OAuth consent screen
 
@@ -22,6 +25,7 @@ You need a Google Cloud project, created once by a Google Workspace admin of azi
    - `pubsub`
    - `openid`
    - `email`
+   - `drive.file`: lets the CRM see only the Google Sheets it creates itself, not the rest of Drive
 
 ## 3. OAuth client
 
@@ -98,3 +102,22 @@ Opening an email never marks a lead as "Interested". That remains a salesperson'
 - **Consent:**
   - Students who unsubscribed or opted out, and addresses on the suppression list, are never emailed.
   - Every email carries an unsubscribe link and a List-Unsubscribe header.
+
+## Google Sheets for salespeople
+
+After Gmail is connected with the `drive.file` permission, open **Settings → Integrations → Google Sheets for salespeople** and click **Switch on**. If Gmail was connected before this feature existed, click **Reconnect Gmail** once and allow the new permission.
+
+How it works:
+
+- **One sheet per salesperson.** The CRM creates a Google Sheet in the company account for each salesperson with leads. It shares the sheet with their company email as an editor. In test mode, Google doesn't send the "shared with you" email; the link is shown on their dashboard instead.
+- **Editable columns.** The orange columns are the ones the salesperson edits:
+  - Lead Status, Interest Level, Contacted Via and Follow-up Via are dropdowns with the same choices as the CRM.
+  - Last Contacted and Next Follow-up are date cells; double-click one to open the calendar.
+  - Notes is free text.
+  - Other columns show a warning if someone edits them, because the CRM rewrites them.
+- **Syncing.** Every 5 minutes, or when someone clicks **Sync now**:
+  1. The CRM reads the sheet and saves the salesperson's changes for their own leads only.
+  2. It rewrites the sheet from the CRM: new leads appear and reassigned leads disappear.
+  3. The **CRM check** column says "Saved" or explains why a row wasn't saved.
+- **Dashboards.** The admin and employee dashboards read the CRM, so they show the changes after the next sync.
+- **Without Google.** The Excel download has the same dropdowns and date checks. Upload it from the dashboard or the Leads page.

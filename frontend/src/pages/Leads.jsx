@@ -68,7 +68,7 @@ export default function Leads() {
   )
 }
 
-function ExcelUpdateModal({ onClose, onApplied }) {
+export function ExcelUpdateModal({ onClose, onApplied }) {
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState(null)
   const [done, setDone] = useState(null)
@@ -85,7 +85,7 @@ function ExcelUpdateModal({ onClose, onApplied }) {
   return (
     <Modal title="Upload updated leads Excel" onClose={onClose} wide>
       <div className="space-y-3 text-sm">
-        <p className="text-slate-600">Use the Excel you received by email or exported here. Change the <b>orange</b> columns (Lead Status, Interest Level, Next Follow-up, Notes), save, and upload it. You'll see the changes before anything is saved.</p>
+        <p className="text-slate-600">Use the Excel you received by email or exported here. Change the <b>orange</b> columns (Lead Status, Interest Level, Last Contacted + Contacted Via, Next Follow-up + Follow-up Via, Notes) using the dropdowns and dates, save, and upload it. You'll see the changes before anything is saved.</p>
         <ErrorBox error={err} />
         {!done && (
           <div className="flex flex-wrap gap-2">
