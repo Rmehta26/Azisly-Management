@@ -17,7 +17,7 @@ celery_app.conf.update(
         "campaign-queues": {"task": "azisly.process_all_campaign_queues", "schedule": 300.0},
         "notification-retries": {"task": "azisly.retry_due_notifications", "schedule": 60.0},
         "follow-up-rules": {"task": "azisly.run_follow_up_rules", "schedule": 3600.0},
-        "lead-sheets": {"task": "azisly.sync_lead_sheets", "schedule": 300.0},
+        "lead-sheets": {"task": "azisly.sync_lead_sheets", "schedule": 120.0},
     },
 )
 

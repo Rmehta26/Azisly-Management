@@ -37,7 +37,7 @@ Open http://localhost:8000. Tick each box as you go. If something doesn't match 
 
 - [ ] Open Rashmi's sheet from Settings → Integrations → "Google Sheets for salespeople" → Open, or from the link in the email.
 - [ ] Change a lead's Lead Status from the dropdown, double-click **Next Follow-up** and pick a date in the calendar, and type a Note.
-- [ ] Wait up to 5 minutes, or click **Sync now** on the dashboard or in Integrations. **Expect:**
+- [ ] Wait up to 2 minutes, or click **Sync now** on the dashboard or in Integrations. **Expect:**
   - the CRM check column says "Saved …";
   - the lead's status, follow-up and note show on the admin dashboard, Leads and the student profile.
 - [ ] Type a Last Contacted date in the future and sync. **Expect:** "Not saved: Last Contacted can't be in the future", and the CRM keeps the old value.

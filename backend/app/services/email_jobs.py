@@ -65,7 +65,7 @@ def run_periodic(now: datetime | None = None) -> list[str]:
     for name, minutes, task in (("campaign_queues", 5, worker.process_all_campaign_queues),
                                 ("notification_retries", 1, worker.retry_due_notifications),
                                 ("follow_up_rules", 60, worker.run_follow_up_rules),
-                                ("lead_sheets", 5, worker.sync_lead_sheets)):
+                                ("lead_sheets", 2, worker.sync_lead_sheets)):
         last = _last_run.get(name)
         if last is None or now - last >= timedelta(minutes=minutes) - timedelta(seconds=5):
             _last_run[name] = now

@@ -146,6 +146,8 @@ def push(db: Session, sheet: LeadSheet, emp: Employee, conn: GmailConnection, fo
     if digest == sheet.data_hash and not force:
         return False
     sid, gid, n = sheet.spreadsheet_id, sheet.sheet_gid, len(rows)
+    edit_idx = [i for i, c in enumerate(COLUMNS) if c in EDITABLE_COLUMNS]
+    snapshot = {r[0]: {COLUMNS[i]: r[i] for i in edit_idx} for r in rows}
     tab = quote(TAB)
     _call(db, conn, "POST", f"{SHEETS}/{sid}/values/{tab}!A:Z:clear", json={})
     _call(db, conn, "PUT", f"{SHEETS}/{sid}/values/{tab}!A1", params={"valueInputOption": "RAW"},
@@ -170,15 +172,32 @@ def push(db: Session, sheet: LeadSheet, emp: Employee, conn: GmailConnection, fo
             req.append({"setDataValidation": {"range": _rng(gid, i, i + 1, 1, end), "rule": {
                 "condition": {"type": "DATE_IS_VALID"}, "strict": True,
                 "inputMessage": "Double-click to pick a date from the calendar"}}})
+            req.append({"updateCells": {"range": _rng(gid, i, i + 1, 0, 1), "fields": "note", "rows": [{"values": [{
+                "note": "Calendar: DOUBLE-CLICK a cell in this column (on a computer) to pick the date. "
+                        "Or type it like 20-12-2026 15:30."}]}]}})
     req.append({"autoResizeDimensions": {"dimensions": {"sheetId": gid, "dimension": "COLUMNS",
                                                         "startIndex": 0, "endIndex": len(COLUMNS)}}})
     _call(db, conn, "POST", f"{SHEETS}/{sid}:batchUpdate", json={"requests": req})
     sheet.data_hash, sheet.last_pushed_at = digest, datetime.now(timezone.utc)
+    sheet.pushed_values = snapshot
     return True
 
 
+def _same(a, b) -> bool:
+    """Is a sheet cell still what the CRM wrote? (numbers = dates compared to the second)"""
+    blank = (None, "")
+    if a in blank or b in blank:
+        return a in blank and b in blank
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(float(a) - float(b)) * 86400 < 1
+    return str(a).strip() == str(b).strip()
+
+
 # --------------------------------------------------------------------------- sheet -> CRM
-def _sheet_rows(values: list[list]):
+def _sheet_rows(values: list[list], pushed: dict | None = None):
+    """Rows for process_rows. With `pushed` (what the CRM last wrote), an editable cell that still holds that
+    value reads as empty = "no change": only cells the salesperson actually changed are applied, so an old value
+    in the sheet never undoes a newer change in the CRM (an email click, a status set on the dashboard...)."""
     if not values:
         return
     header = values[0]
@@ -186,15 +205,22 @@ def _sheet_rows(values: list[list]):
     if "lead id" not in idx:
         raise gmail.GmailError("The 'Lead ID' column title was changed in the sheet - put it back.")
     dates = {_norm(c) for c in DATE_COLUMNS}
+    editable = {_norm(c): c for c in EDITABLE_COLUMNS}
     for n, r in enumerate(values[1:], start=2):
-        def get(name, r=r):
+        code = str(r[idx["lead id"]] if idx["lead id"] < len(r) else "").strip()
+        was = (pushed or {}).get(code)
+
+        def get(name, r=r, was=was):
             if name not in idx or idx[name] >= len(r):
-                return None
-            v = r[idx[name]]
+                v = None
+            else:
+                v = r[idx[name]]
+            if was is not None and name in editable and _same(v, was.get(editable[name])):
+                return None  # unchanged since the CRM wrote it
             if name in dates and isinstance(v, (int, float)) and not isinstance(v, bool):
                 return _from_serial(v)  # date cell (India time)
             return v
-        if str(get("lead id") or "").strip():
+        if code:
             yield TAB, n, get
 
 
@@ -202,7 +228,7 @@ def pull(db: Session, sheet: LeadSheet, emp: Employee, conn: GmailConnection) ->
     res = _call(db, conn, "GET", f"{SHEETS}/{sheet.spreadsheet_id}/values/{quote(TAB)}!A1:Z",
                 params={"valueRenderOption": "UNFORMATTED_VALUE", "dateTimeRenderOption": "SERIAL_NUMBER"})
     user = db.scalar(select(User).where(User.tenant_id == emp.tenant_id, User.employee_id == emp.id))
-    out = process_rows(db, _sheet_rows(res.get("values", [])), True,
+    out = process_rows(db, _sheet_rows(res.get("values", []), sheet.pushed_values), True,
                        lambda q: q.where(CourseLead.tenant_id == emp.tenant_id, CourseLead.assigned_employee_id == emp.id),
                        user.id if user else None, emp.id, source="sheet")
     stamp = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=5, minutes=30))).strftime("%d-%b %H:%M")
@@ -226,9 +252,10 @@ def sync_employee(db: Session, emp: Employee, create: bool = False) -> LeadSheet
     try:
         if sheet is None:
             sheet = create_sheet(db, emp, conn)
-        if sheet.last_pushed_at is not None:
+        if sheet.last_pushed_at is not None and sheet.pushed_values is not None:
             pull(db, sheet, emp, conn)  # the employee's edits first, so the rewrite never loses them
-        push(db, sheet, emp, conn)
+        # sheets written before the snapshot existed: rewrite once to record it (reading them could undo CRM changes)
+        push(db, sheet, emp, conn, force=sheet.pushed_values is None)
         sheet.status, sheet.last_error = "active", None
     except gmail.GmailError as e:
         db.rollback()

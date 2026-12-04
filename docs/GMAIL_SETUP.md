@@ -115,7 +115,7 @@ How it works:
   - Last Contacted and Next Follow-up are date cells; double-click one to open the calendar.
   - Notes is free text.
   - Other columns show a warning if someone edits them, because the CRM rewrites them.
-- **Syncing.** Every 5 minutes, or when someone clicks **Sync now**:
+- **Syncing.** Every 2 minutes, or when someone clicks **Sync now**:
   1. The CRM reads the sheet and saves the salesperson's changes for their own leads only.
   2. It rewrites the sheet from the CRM: new leads appear and reassigned leads disappear.
   3. The **CRM check** column says "Saved" or explains why a row wasn't saved.

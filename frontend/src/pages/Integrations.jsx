@@ -21,7 +21,7 @@ function LeadSheetsCard() {
         <div>
           <h2 className="h2">Google Sheets for salespeople</h2>
           <p className="text-xs text-slate-500">Each salesperson gets their own Google Sheet of assigned leads (shared with their company email), with dropdowns and a date calendar.
-            Their edits are saved to the CRM every 5 minutes, so the admin and employee dashboards update by themselves. New leads appear in the sheet, reassigned leads leave it.</p>
+            Their edits are saved to the CRM every 2 minutes, so the admin and employee dashboards update by themselves. New leads appear in the sheet, reassigned leads leave it.</p>
         </div>
         {d && user.role === 'admin' && (d.enabled
           ? <button className="btn-secondary" disabled={!!busy} onClick={() => run('off', () => api('/lead-sheets/disable', { method: 'POST' }))}>Switch off</button>

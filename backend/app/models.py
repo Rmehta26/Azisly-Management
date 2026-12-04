@@ -161,6 +161,9 @@ class Course(TenantMixin, Base):
     whatsapp_template: Mapped[str | None] = mapped_column(String(200), nullable=True)
     whatsapp_language: Mapped[str | None] = mapped_column(String(10), nullable=True)
     whatsapp_params: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    # Course brochure (PDF etc.), attached to the Mergo Gmail draft. Stored under STORAGE_DIR/brochures.
+    brochure_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    brochure_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = _ts(default=utcnow)
 
 
@@ -431,6 +434,9 @@ class LeadSheet(TenantMixin, Base):
     status: Mapped[str] = mapped_column(String(20), default="active")  # active | error
     data_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)  # what the sheet shows now
     row_messages: Mapped[dict] = mapped_column(JSON, default=dict)  # lead code -> problem found in the sheet
+    # What the CRM last wrote into the editable cells: {lead code: {column: value}}. Only cells that differ from
+    # this were edited by the salesperson; stale cells must never overwrite newer CRM data.
+    pushed_values: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     last_pushed_at: Mapped[datetime | None] = _ts(nullable=True)
     last_pulled_at: Mapped[datetime | None] = _ts(nullable=True)
     last_changes: Mapped[int] = mapped_column(Integer, default=0)

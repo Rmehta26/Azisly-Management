@@ -96,8 +96,8 @@ def lead_extras(db, lead_ids: list[int]) -> dict[int, dict]:
                                                   CommunicationLog.content)
                                            .where(CommunicationLog.lead_id.in_(part))
                                            .order_by(CommunicationLog.created_at, CommunicationLog.id)).all():
-            if ch == "note" or (ch in CONTACT_LABELS and content):
-                out[lid]["note"] = content
+            if ch == "note" or (ch in CONTACT_LABELS and ch != "email" and content):
+                out[lid]["note"] = content  # the salesperson's notes, not the text of emails sent
             if ch in CONTACT_LABELS:
                 out[lid]["contacted_via"] = CONTACT_LABELS[ch]
         for lid, ch in db.execute(select(FollowUp.lead_id, FollowUp.channel).where(

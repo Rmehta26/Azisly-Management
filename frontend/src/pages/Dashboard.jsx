@@ -45,7 +45,7 @@ function MySheetCard({ onChanged }) {
         <div>
           <h2 className="h2">My Google Sheet</h2>
           <p className="text-xs text-slate-500">
-            {s ? <>Update the orange columns there (dropdowns; double-click a date cell for the calendar). The CRM saves your changes every 5 minutes, or now with Sync now.
+            {s ? <>Update the orange columns there (dropdowns; double-click a date cell for the calendar). The CRM saves your changes every 2 minutes, or now with Sync now.
               {s.last_synced_at && <> Last synced {fmtDate(s.last_synced_at)}.</>}</>
               : sheet.data?.available ? 'Your sheet appears here once an admin switches on Google Sheets.'
                 : 'Google Sheets isn\'t set up yet. Meanwhile, download the Excel, edit the orange columns and upload it here.'}

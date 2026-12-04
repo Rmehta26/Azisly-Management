@@ -202,6 +202,22 @@ def test_google_sheet_two_way_sync(client, admin, employees, sheets):
     assert client.post("/api/lead-sheets/mine/sync", headers=emp_login).status_code == 200
     assert fake.puts == puts_before
 
+    # ---- the CRM changes a lead (e.g. a student clicked an email): the old value still in the sheet must NOT
+    #      undo it on the next sync (regression: a sync turned "Link Clicked" back into "Email Sent")
+    with SessionLocal() as db:
+        db.get(CourseLead, l1).status = "converted"
+        db.commit()
+    assert client.post("/api/lead-sheets/mine/sync", headers=emp_login).json()["last_changes"] == 0
+    with SessionLocal() as db:
+        assert db.get(CourseLead, l1).status == "converted"
+    assert {r[0]: r for r in fake.rows(sid)[1:]}[c1][col["Lead Status"]] == "Converted"  # sheet refreshed
+    # ... while a real edit in the sheet is still saved
+    rows = fake.rows(sid)
+    next(r for r in rows if r[0] == c1)[col["Interest Level"]] = "Warm"
+    assert client.post("/api/lead-sheets/mine/sync", headers=emp_login).json()["last_changes"] == 1
+    with SessionLocal() as db:
+        assert db.get(CourseLead, l1).interest_level == "warm" and db.get(CourseLead, l1).status == "converted"
+
     # ---- lead moved to Eshna -> leaves Yatin's sheet, appears in hers on the next sync
     with SessionLocal() as db:
         db.get(CourseLead, l2).assigned_employee_id = eshna
