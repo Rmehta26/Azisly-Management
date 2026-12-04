@@ -77,11 +77,20 @@ def preview(db: Session, tenant_id: int, req: dict) -> dict:
     elif a and a.get("employee_ids"):
         emps = engine._active_employees(db, tenant_id, a["employee_ids"])
         rr = (db.get(Tenant, tenant_id).settings or {}).get("rr_pointer", 0)
-        plan = engine.plan_distribution(list(range(assignable)), a["employee_ids"], a.get("method", "equal"),
-                                        a.get("custom_counts"), None, rr_start=rr)
+        # One salesperson per student: students someone already handles (another course) stay with that person
+        other_owner = engine.student_owners(db, tenant_id, [s for s in ids if s not in owned])
+        plan = engine.plan_distribution(list(range(assignable - len(other_owner))), a["employee_ids"],
+                                        a.get("method", "equal"), a.get("custom_counts"), None, rr_start=rr)
+        counts = {e: len(v) for e, v in plan.items()}
+        for e in other_owner.values():
+            counts[e] = counts.get(e, 0) + 1
+        missing = [e for e in counts if e not in emps]
+        if missing:
+            emps.update(engine._active_employees(db, tenant_id, missing))
+        out["kept_with_current_owner"] = len(other_owner)
         out["distribution"] = [{"employee_id": e, "employee_name": emps[e].full_name,
-                                "company_email": emps[e].company_email, "count": len(v)} for e, v in plan.items()]
-        out["left_unassigned"] = assignable - sum(len(v) for v in plan.values())
+                                "company_email": emps[e].company_email, "count": c} for e, c in counts.items()]
+        out["left_unassigned"] = assignable - sum(counts.values())
 
     settings = get_tenant_settings(db, tenant_id)
     em = req.get("email") or {}

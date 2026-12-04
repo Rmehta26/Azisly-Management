@@ -198,6 +198,15 @@ def _all_text(part: dict) -> str:
     return "\n".join(out)
 
 
+def _not_before_send(m: EmailMessage, when: datetime) -> datetime:
+    """A reply or bounce can't happen before the email was sent (Gmail times are rounded to milliseconds)."""
+    sent = m.sent_at
+    if sent is None:
+        return when
+    sent = sent.replace(tzinfo=timezone.utc) if sent.tzinfo is None else sent
+    return max(when, sent)
+
+
 def process_gmail_message(db: Session, conn: GmailConnection, msg: dict) -> str | None:
     """Classify one mailbox message as a reply or bounce of a tracked email. Returns 'reply'/'bounce'/None."""
     if "SENT" in (msg.get("labelIds") or []):
@@ -227,7 +236,7 @@ def process_gmail_message(db: Session, conn: GmailConnection, msg: dict) -> str 
         if m is None:
             return None
         diag = re.search(r"Diagnostic-Code:\s*(.+)", text, re.I)
-        if add_event(db, m, "bounced", "gmail", when, f"bounce:{m.tracking_id}",
+        if add_event(db, m, "bounced", "gmail", _not_before_send(m, when), f"bounce:{m.tracking_id}",
                      {"gmail_id": msg.get("id"), "reason": (diag.group(1) if diag else msg.get("snippet", ""))[:500]}):
             m.bounced_at = when
             m.bounce_reason = (diag.group(1) if diag else msg.get("snippet", ""))[:1000]
@@ -250,7 +259,7 @@ def process_gmail_message(db: Session, conn: GmailConnection, msg: dict) -> str 
                       .order_by(EmailMessage.id.desc()))
     if m is None:
         return None
-    if add_event(db, m, "responded", "gmail", when, f"reply:{msg.get('id')}",
+    if add_event(db, m, "responded", "gmail", _not_before_send(m, when), f"reply:{msg.get('id')}",
                  {"gmail_id": msg.get("id"), "from": sender, "snippet": (msg.get("snippet") or "")[:300]}):
         m.reply_count += 1
         m.replied_at = when

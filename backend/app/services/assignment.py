@@ -135,6 +135,71 @@ def plan_distribution(lead_ids: list[int], employee_ids: list[int], method: str,
     return plan
 
 
+# --------------------------------------------------------------------------- one salesperson per student
+# A student can be a lead for several courses. All of a student's leads go to ONE salesperson, so two employees
+# never call the same student: a new lead of a student who already has an owner goes to that owner.
+def _lead_students(db: Session, lead_ids: list[int]) -> dict[int, int]:
+    out: dict[int, int] = {}
+    for part in _chunks(list(lead_ids), 900):
+        out.update(db.execute(select(CourseLead.id, CourseLead.student_id).where(CourseLead.id.in_(part))).all())
+    return out
+
+
+def student_owners(db: Session, tenant_id: int, student_ids) -> dict[int, int]:
+    """student id -> the active employee who already handles that student (most recent assignment)."""
+    owner: dict[int, int] = {}
+    for part in _chunks(list(set(student_ids)), 900):
+        for sid, emp in db.execute(select(CourseLead.student_id, CourseLead.assigned_employee_id).where(
+                CourseLead.tenant_id == tenant_id, CourseLead.student_id.in_(part),
+                CourseLead.assigned_employee_id.is_not(None)).order_by(CourseLead.assigned_at.desc())).all():
+            owner.setdefault(sid, emp)
+    if not owner:
+        return {}
+    active = set(db.scalars(select(Employee.id).where(Employee.tenant_id == tenant_id, Employee.status == "active",
+                                                      Employee.id.in_(set(owner.values())))).all())
+    return {s: e for s, e in owner.items() if e in active}
+
+
+def build_plan(db: Session, tenant_id: int, eligible: list[int], req: dict, rr_start: int):
+    """plan_distribution, keeping every student with a single salesperson. Returns (plan, kept_with_owner)."""
+    lead_student = _lead_students(db, eligible)
+    owner = student_owners(db, tenant_id, lead_student.values())
+    if req["method"] == "manual":  # the admin chose explicitly: refuse a choice that splits a student
+        chosen: dict[int, int] = {}
+        for e, ids in (req.get("manual") or {}).items():
+            for lid in ids:
+                chosen[int(lid)] = int(e)
+        per_student: dict[int, set] = {}
+        for lid, e in chosen.items():
+            if lid in lead_student:
+                per_student.setdefault(lead_student[lid], set()).add(e)
+        for sid, emps in per_student.items():
+            if len(emps) > 1 or (sid in owner and owner[sid] not in emps):
+                raise AssignmentError("A student can be handled by only one salesperson. Student "
+                                      f"{sid} already belongs to another employee or is split between two.")
+        return plan_distribution(eligible, req["employee_ids"], "manual", manual=req.get("manual")), 0
+    sticky = [l for l in eligible if lead_student.get(l) in owner]
+    first: dict[int, int] = {}
+    reps: list[int] = []
+    followers: dict[int, list[int]] = {}
+    for l in eligible:
+        sid = lead_student.get(l)
+        if sid in owner:
+            continue
+        if sid in first:
+            followers.setdefault(first[sid], []).append(l)  # same student, another course: same person
+        else:
+            first[sid] = l
+            reps.append(l)
+    plan = plan_distribution(reps, req["employee_ids"], req["method"], req.get("custom_counts"), None,
+                             rr_start=rr_start)
+    for e in list(plan):
+        plan[e] = [x for l in plan[e] for x in [l, *followers.get(l, [])]]
+    for l in sticky:
+        plan.setdefault(owner[lead_student[l]], []).append(l)
+    return plan, len(sticky)
+
+
 def _active_employees(db: Session, tenant_id: int, employee_ids: list[int]) -> dict[int, Employee]:
     emps = {e.id: e for e in db.scalars(select(Employee).where(
         Employee.tenant_id == tenant_id, Employee.id.in_(employee_ids))).all()}
@@ -155,13 +220,16 @@ def preview(db: Session, tenant_id: int, req: dict) -> dict:
                                  create_missing=bool(req.get("create_missing_leads")))
     emps = _active_employees(db, tenant_id, req["employee_ids"])
     tenant = db.get(Tenant, tenant_id)
-    plan = plan_distribution(sel["eligible"], req["employee_ids"], req["method"], req.get("custom_counts"),
-                             req.get("manual"), rr_start=(tenant.settings or {}).get("rr_pointer", 0))
+    plan, kept = build_plan(db, tenant_id, sel["eligible"], req, (tenant.settings or {}).get("rr_pointer", 0))
+    extra = [e for e in plan if e not in emps]
+    if extra:
+        emps.update(_active_employees(db, tenant_id, extra))
     assigned_total = sum(len(v) for v in plan.values())
     return {
         "method": req["method"],
         "eligible_unassigned": len(sel["eligible"]),
         "already_assigned_excluded": len(sel["already_assigned"]),
+        "kept_with_current_owner": kept,
         "not_found": sel["not_found"],
         "total_to_assign": assigned_total,
         "left_unassigned": len(sel["eligible"]) - assigned_total,
@@ -181,8 +249,7 @@ def confirm(db: Session, tenant_id: int, user_id: int, req: dict) -> AssignmentB
         emps = _active_employees(db, tenant_id, req["employee_ids"])
         tenant = db.get(Tenant, tenant_id)
         rr_start = (tenant.settings or {}).get("rr_pointer", 0)
-        plan = plan_distribution(sel["eligible"], req["employee_ids"], req["method"], req.get("custom_counts"),
-                                 req.get("manual"), rr_start=rr_start)
+        plan, _kept = build_plan(db, tenant_id, sel["eligible"], req, rr_start)
         total = sum(len(v) for v in plan.values())
         if total == 0:
             raise AssignmentError("No unassigned leads matched the selection")
@@ -239,10 +306,19 @@ def reassign(db: Session, tenant_id: int, user_id: int, lead_ids: list[int], to_
         raise AssignmentError("A reason is required for manual reassignment")
     if to_employee_id is not None:
         _active_employees(db, tenant_id, [to_employee_id])
-    leads = db.scalars(select(CourseLead).where(CourseLead.tenant_id == tenant_id, CourseLead.id.in_(lead_ids))
-                       .with_for_update().order_by(CourseLead.id)).all()
-    if len(leads) != len(set(lead_ids)):
+    found = db.scalars(select(CourseLead.id).where(CourseLead.tenant_id == tenant_id, CourseLead.id.in_(lead_ids))).all()
+    if len(found) != len(set(lead_ids)):
         raise AssignmentError("Some leads were not found")
+    ids = set(lead_ids)
+    if to_employee_id is not None:
+        # one salesperson per student: the student's other owned course leads move along
+        sids = set(_lead_students(db, list(ids)).values())
+        for part in _chunks(list(sids), 900):
+            ids |= set(db.scalars(select(CourseLead.id).where(
+                CourseLead.tenant_id == tenant_id, CourseLead.student_id.in_(part),
+                CourseLead.assigned_employee_id.is_not(None))).all())
+    leads = db.scalars(select(CourseLead).where(CourseLead.tenant_id == tenant_id, CourseLead.id.in_(ids))
+                       .with_for_update().order_by(CourseLead.id)).all()
     now = datetime.now(timezone.utc)
     try:
         batch = None

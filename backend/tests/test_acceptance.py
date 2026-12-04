@@ -139,7 +139,9 @@ def test_02_course_selection(client, admin):
     # A student can have leads for several courses; qualification and course interest stay separate fields
     bdm = course_id(client, admin, "BDM")
     S["bdm"] = bdm
-    ids = client.post("/api/students/search/ids", headers=admin, json={"filters": filters}).json()["ids"][:20]
+    # 20 students whose AI Corporate Analyst leads stay unassigned in test 3, so nobody owns them yet
+    # (the last 2 are kept out: test 14 excludes them)
+    ids = client.post("/api/students/search/ids", headers=admin, json={"filters": filters}).json()["ids"][-22:-2]
     assert client.post("/api/leads/from-students", headers=admin,
                        json={"course_id": bdm, "student_ids": ids}).json()["created"] == 20
     st = client.get(f"/api/students/{ids[0]}", headers=admin).json()
@@ -622,7 +624,11 @@ def test_14_course_outreach_end_to_end(client, admin, employees, tmp_path):
     p = prev.json()
     assert p["students"] == len(ids) - 2 == 228
     assert p["already_owned"] == 20 and p["assignable"] == 208  # 20 BDM leads already owned (kept)
-    assert sorted(d["count"] for d in p["distribution"]) == [52, 52, 52, 52]
+    # One salesperson per student: the 200 students Rashmi / Yatin already handle (AI Corporate Analyst, test 3)
+    # stay with them; only the 8 new students are split equally
+    planned = {d["employee_name"]: d["count"] for d in p["distribution"] if d["count"]}
+    # students already handled by someone (other course leads from earlier tests) stay with that person
+    assert sum(planned.values()) == 208 and p["kept_with_current_owner"] >= 200
     assert p["email"]["delivery"] == "mergo" and p["email"]["eligible"] == 228 and p["email"]["mergo_files"] == 1
     assert p["whatsapp"]["eligible"] == 5 and p["whatsapp"]["excluded"]["no_whatsapp_opt_in"] == 223
     assert any("no recorded WhatsApp opt-in" in w for w in p["warnings"])
@@ -640,8 +646,15 @@ def test_14_course_outreach_end_to_end(client, admin, employees, tmp_path):
         assert db.query(CourseLead).filter(CourseLead.course_id == bdm, CourseLead.student_id.in_(excluded)).count() == 0
     # Each employee was notified with only their BDM leads
     b = client.get(f"/api/assignments/batches/{o['assignment_batch_id']}", headers=admin).json()
-    assert sorted((n["employee_name"], n["lead_count"], n["course_name"]) for n in b["notifications"]) == [
-        ("Eshna", 52, "BDM"), ("Rashmi", 52, "BDM"), ("Shrijan", 52, "BDM"), ("Yatin", 52, "BDM")]
+    # what was assigned (and emailed with the Excel) is exactly what the preview showed
+    assert {n["employee_name"]: n["lead_count"] for n in b["notifications"]} == planned
+    assert {n["course_name"] for n in b["notifications"]} == {"BDM"}
+    with SessionLocal() as db:  # nobody shares a student
+        per_student = {}
+        for sid, emp in db.query(CourseLead.student_id, CourseLead.assigned_employee_id).filter(
+                CourseLead.assigned_employee_id.is_not(None)).all():
+            per_student.setdefault(sid, set()).add(emp)
+        assert all(len(v) == 1 for v in per_student.values())
 
     # Mergo file: Email Address + merge-tag columns, owner per row
     xl = client.get(f"/api/campaigns/{o['email_campaign_id']}/mergo-export", headers=admin)

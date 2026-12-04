@@ -192,7 +192,7 @@ def _message(db: Session, m: EmailMessage, with_events: bool = False, names: dic
                         "detail": e.payload.get("url") or e.payload.get("snippet") or e.payload.get("reason")
                         or e.payload.get("error")}
                        for e in db.scalars(select(EmailEvent).where(EmailEvent.email_message_id == m.id)
-                                           .order_by(EmailEvent.occurred_at))]
+                                           .order_by(EmailEvent.occurred_at, EmailEvent.id))]
     return d
 
 

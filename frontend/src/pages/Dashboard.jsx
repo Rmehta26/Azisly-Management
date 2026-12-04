@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { api, STATUS_LABELS } from '../api'
+import { api, download, fmtDate, STATUS_LABELS } from '../api'
 import { useAuth } from '../App'
 import { EmailTrackingSection } from '../components/EmailTracking'
 import { ErrorBox, Stat, useAsync } from '../components/ui'
@@ -17,6 +17,42 @@ function MyLeadTiles({ o }) {
       <Stat label="Follow-ups pending" value={o.pending_follow_ups} tone="amber" hint={o.overdue_follow_ups ? `${o.overdue_follow_ups} overdue` : null} />
       <Stat label="Converted" value={sb.converted || 0} tone="green" />
       <Stat label="Lost" value={(sb.lost || 0) + (sb.not_interested || 0)} tone="red" />
+    </div>
+  )
+}
+
+// The salesperson's own assigned leads: latest 20 on the dashboard + the full list as an Excel download.
+function MyAssignedLeads({ employeeId }) {
+  const params = employeeId ? { assigned_employee_id: [employeeId] } : {}
+  const { data, error, loading } = useAsync(() => api('/leads', { params: { ...params, page_size: 20 } }), [employeeId])
+  return (
+    <div className="card space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="h2">My assigned leads{data ? ` (${data.total})` : ''}</h2>
+          <p className="text-xs text-slate-500">Each student belongs to only one salesperson. You also get this Excel by email whenever new leads are assigned to you.</p>
+        </div>
+        <div className="flex gap-2">
+          <button className="btn" disabled={!data?.total} onClick={() => download('/leads/export', params, 'My_Leads.xlsx')}>Download my leads (Excel)</button>
+          <Link className="btn-secondary" to={employeeId ? `/leads?assigned_employee_id=${employeeId}` : '/leads'}>Open all</Link>
+        </div>
+      </div>
+      {loading && <p className="text-sm text-slate-500">Loading…</p>}
+      {error && <ErrorBox error={error} />}
+      {data && (data.total ? (
+        <div className="overflow-x-auto">
+          <table className="table">
+            <thead><tr><th>Student</th><th>Email</th><th>Mobile</th><th>Course</th><th>Status</th><th>Assigned on</th></tr></thead>
+            <tbody>{data.items.map((l) => (
+              <tr key={l.id}>
+                <td><Link className="font-medium text-brand-700 hover:underline" to={`/crm/${l.student_id}`}>{l.student_name}</Link></td>
+                <td>{l.email || '—'}</td><td>{l.mobile || '—'}</td><td>{l.course_name}</td>
+                <td><span className="badge">{l.status_label}</span></td><td>{fmtDate(l.assigned_at)}</td>
+              </tr>))}</tbody>
+          </table>
+          {data.total > data.items.length && <p className="mt-2 text-xs text-slate-500">Showing the latest {data.items.length}. Download the Excel or open all to see every lead.</p>}
+        </div>
+      ) : <p className="text-sm text-slate-500">No leads are assigned to you yet.</p>)}
     </div>
   )
 }
@@ -43,6 +79,7 @@ function MyLeadsSection({ mine }) {
           </table>
         </div>
       ) : <p className="text-sm text-slate-500">No leads are assigned to you yet.</p>}
+      <MyAssignedLeads employeeId={mine.employee_id} />
     </div>
   )
 }
@@ -64,7 +101,10 @@ export default function Dashboard() {
         <p className="text-sm text-slate-500">{isEmp ? 'Your assigned leads only' : 'Company-wide figures, live from the database'}</p>
       </div>
       {isEmp ? (
-        <MyLeadTiles o={o} />
+        <>
+          <MyLeadTiles o={o} />
+          <MyAssignedLeads employeeId={salesView ? user.employee_id : undefined} />
+        </>
       ) : (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
           <Stat label="Total students" value={o.total_students?.toLocaleString()} />
