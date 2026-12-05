@@ -54,7 +54,8 @@ function EngagementPanel({ o, activeEmps, onChange }) {
         </div>
         <p className="text-xs text-slate-500">
           Read automatically every {info.data?.minutes || 10} minutes while the CRM is running (Mergo itself refreshes the Merge status about hourly).{' '}
-          {sa ? <>Share the sheet with <b>{sa}</b> as Viewer.</> : <>In the sheet, click Share → General access → <b>Anyone with the link</b> (Viewer) so the CRM can read it.</>}
+          {(o.mergo_sheets || []).some((s) => s.managed) && <>The sheet made by the CRM needs no sharing. </>}
+          Only for a sheet you link by hand below: {sa ? <>share it with <b>{sa}</b> as Viewer.</> : <>click Share → General access → <b>Anyone with the link</b> (Viewer) so the CRM can read it.</>}
         </p>
       </div>
       <div className="space-y-2">
