@@ -116,7 +116,9 @@ def sync_outreach(db: Session, o: Outreach, fetch=None) -> dict:
                 except gmail.GmailError as e:
                     raise SheetError(str(e)) from e
             else:
-                data = fetch(s["url"])
+                from . import mergo_google
+                data = (mergo_google.read_url(db, o.tenant_id, s["url"]) if fetch is fetch_csv else None) \
+                    or fetch(s["url"])
             path = store_upload(o.tenant_id, "mergo_sheet.csv", io.BytesIO(data))
             try:
                 events, info = mergo.parse_report_detailed(path)

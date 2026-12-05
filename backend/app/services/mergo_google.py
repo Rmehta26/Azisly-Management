@@ -102,8 +102,10 @@ def prepare(db: Session, o: Outreach, c: Campaign) -> dict:
     draft = call("POST", DRAFTS_UPLOAD, "Gmail draft", headers={"Content-Type": "message/rfc822"},
                  content=_message(conn.email, subject, to_mergo_template(c.body), course))
 
-    # a re-prepare replaces the previous CRM-made sheet (sheets linked by hand stay)
-    o.mergo_sheets = [*(x for x in (o.mergo_sheets or []) if not x.get("managed")),
+    # a re-prepare adds the new sheet; earlier ones stay linked (Mergo may have been sent from any of them)
+    new_ids = {sid}
+    o.mergo_sheets = [*({**x, "previous": True} if x.get("managed") else x
+                        for x in (o.mergo_sheets or []) if x.get("spreadsheet_id") not in new_ids),
                       *({"url": f"{url}#gid={gid}", "synced_at": None, "error": None, "managed": True,
                          "spreadsheet_id": sid, "tab": tab, "rows": len(part)}
                         for tab, gid, part in zip(tabs, gids, parts))]
@@ -129,6 +131,27 @@ def prepare_safely(db: Session, o: Outreach, c: Campaign) -> dict:
         o.summary = {**(o.summary or {}), "mergo_google": info}
         db.commit()
         return info
+
+
+def read_url(db: Session, tenant_id: int, url: str) -> bytes | None:
+    """A hand-linked sheet read with the connected account (works for sheets the CRM made, private ones included).
+    None when that account can't open it, so the caller falls back to the public link / service account."""
+    from .mergo_sheets import parse_sheet_url
+    conn = gmail.connection(db, tenant_id)
+    if not conn or not gmail.has_scope(conn, gmail.DRIVE_SCOPE):
+        return None
+    sid, gid = parse_sheet_url(url)
+    try:
+        meta = gmail.call(db, conn, "GET", f"{SHEETS}/{sid}", "Google Sheets",
+                          params={"fields": "sheets.properties(sheetId,title)"})
+        tabs = [s["properties"] for s in meta.get("sheets", [])]
+        tab = next((t["title"] for t in tabs if gid is not None and str(t["sheetId"]) == str(gid)),
+                   tabs[0]["title"] if tabs else None)
+        if tab is None:
+            return None
+        return read_csv(db, tenant_id, {"spreadsheet_id": sid, "tab": tab})
+    except gmail.GmailError:
+        return None
 
 
 def read_csv(db: Session, tenant_id: int, entry: dict) -> bytes:

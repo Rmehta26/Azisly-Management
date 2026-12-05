@@ -29,12 +29,16 @@ class FakeGoogle:
         if method == "POST" and url == mergo_google.SHEETS:
             body = kw["json"]
             assert body["properties"]["locale"] == "en_GB"
-            sid = f"mergo{len(self.files) + 1}"
+            sid = f"mergo{len(self.files) + 1}" + "x" * 30  # real sheet ids are long
             tabs = [s["properties"]["title"] for s in body["sheets"]]
             self.files[sid] = {"title": body["properties"]["title"], "tabs": {t: [] for t in tabs}}
             return httpx.Response(200, json={
                 "spreadsheetId": sid, "spreadsheetUrl": f"https://docs.google.com/spreadsheets/d/{sid}/edit",
                 "sheets": [{"properties": {"sheetId": 100 + i, "title": t}} for i, t in enumerate(tabs)]})
+        if method == "GET" and (m := re.fullmatch(re.escape(mergo_google.SHEETS) + r"/(\w+)", url)):
+            tabs = list(self.files[m[1]]["tabs"])
+            return httpx.Response(200, json={"sheets": [{"properties": {"sheetId": 100 + i, "title": t}}
+                                                        for i, t in enumerate(tabs)]})
         if m := re.fullmatch(re.escape(mergo_google.SHEETS) + r"/(\w+)/values/(.+)", url):
             sid, rng = m[1], unquote(m[2])
             tab, start = rng.split("!")
@@ -155,8 +159,17 @@ def test_one_click_mergo(client, admin, google):
         lead = db.scalar(select(CourseLead).where(CourseLead.student_id == st.id, CourseLead.course_id == cid))
         assert lead.status == "opened"
 
-    # ---- a fresh sheet + draft replaces the CRM-made link (no duplicates)
+    # ---- a fresh sheet + draft: the earlier sheet stays linked (Mergo may have been sent from it)
     o = client.post(f"/api/outreach/{o['id']}/mergo-google", headers=admin).json()
-    assert len([s for s in o["mergo_sheets"] if s.get("managed")]) == 1 and len(fake.files) == 2
+    managed = [s for s in o["mergo_sheets"] if s.get("managed")]
+    assert len(managed) == 2 and len(fake.files) == 2 and [bool(s.get("previous")) for s in managed] == [True, False]
+
+    # ---- a CRM-made sheet linked by hand (private, not shared) is read with the connected account
+    fake.files[sid]["tabs"]["Day 1"][1][-2] = "CLICKED"
+    r = client.post(f"/api/outreach/{o['id']}/mergo-sheets", headers=admin,
+                    json={"url": f"https://docs.google.com/spreadsheets/d/{sid}/edit?gid=100#gid=100"})
+    assert r.status_code == 200, r.text
+    linked = next(s for s in r.json()["mergo_sheets"] if not s.get("managed"))
+    assert linked["error"] is None and linked["counts"] == {"CLICKED": 1}
 
     assert client.delete(f"/api/courses/{cid}/brochure", headers=admin).json()["brochure_filename"] is None
