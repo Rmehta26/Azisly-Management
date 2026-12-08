@@ -149,9 +149,10 @@ def push(db: Session, sheet: LeadSheet, emp: Employee, conn: GmailConnection, fo
     edit_idx = [i for i, c in enumerate(COLUMNS) if c in EDITABLE_COLUMNS]
     snapshot = {r[0]: {COLUMNS[i]: r[i] for i in edit_idx} for r in rows}
     tab = quote(TAB)
-    _call(db, conn, "POST", f"{SHEETS}/{sid}/values/{tab}!A:Z:clear", json={})
+    # write over the old rows first, then clear only what is left below: the sheet is never empty mid-rewrite
     _call(db, conn, "PUT", f"{SHEETS}/{sid}/values/{tab}!A1", params={"valueInputOption": "RAW"},
           json={"values": [COLUMNS] + rows})
+    _call(db, conn, "POST", f"{SHEETS}/{sid}/values/{tab}!A{n + 2}:Z:clear", json={})
     end = max(n + 1, 2)
     req = [{"repeatCell": {"range": _rng(gid, 0, len(COLUMNS), 0, 1), "fields": "userEnteredFormat",
                            "cell": {"userEnteredFormat": {"backgroundColor": _NAVY, "textFormat": {
@@ -244,6 +245,41 @@ def pull(db: Session, sheet: LeadSheet, emp: Employee, conn: GmailConnection) ->
 
 
 # --------------------------------------------------------------------------- sync
+FULL_CHECK = timedelta(minutes=30)  # a full read + rewrite check at least this often, whatever the shortcuts say
+
+
+def _aware(d: datetime) -> datetime:
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def _fingerprint(db: Session, emp: Employee, sheet: LeadSheet) -> str:
+    """Changes whenever anything shown in the salesperson's sheet changes in the CRM (a few aggregate queries
+    instead of loading every lead)."""
+    from sqlalchemy import func
+    from ..models import CommunicationLog, FollowUp, Student
+    mine = select(CourseLead.id).where(CourseLead.tenant_id == emp.tenant_id, CourseLead.assigned_employee_id == emp.id)
+    parts = [
+        db.execute(select(func.count(), func.max(CourseLead.updated_at), func.max(CourseLead.id),
+                          func.sum(CourseLead.id)).where(CourseLead.id.in_(mine))).one(),
+        db.execute(select(func.max(Student.updated_at)).join(CourseLead, CourseLead.student_id == Student.id)
+                   .where(CourseLead.id.in_(mine))).one(),
+        db.execute(select(func.count(), func.max(CommunicationLog.id)).where(CommunicationLog.lead_id.in_(mine))).one(),
+        db.execute(select(func.count(), func.sum(FollowUp.id), func.max(FollowUp.due_at), func.max(FollowUp.channel))
+                   .where(FollowUp.lead_id.in_(mine), FollowUp.status == "pending")).one(),
+        emp.full_name, json.dumps(sheet.row_messages or {}, sort_keys=True),
+    ]
+    return hashlib.sha256(json.dumps([list(p) if not isinstance(p, str) else p for p in parts], default=str)
+                          .encode()).hexdigest()
+
+
+def _modified(db: Session, conn: GmailConnection, sheet: LeadSheet) -> str | None:
+    """Google's last-modified time of the sheet (changes when the salesperson edits it)."""
+    try:
+        return _call(db, conn, "GET", f"{DRIVE}/{sheet.spreadsheet_id}", params={"fields": "modifiedTime"}).get("modifiedTime")
+    except gmail.GmailError:
+        return None  # unknown -> do the full check
+
+
 def sync_employee(db: Session, emp: Employee, create: bool = False) -> LeadSheet | None:
     sheet = db.scalar(select(LeadSheet).where(LeadSheet.tenant_id == emp.tenant_id, LeadSheet.employee_id == emp.id))
     if sheet is None and not create:
@@ -252,10 +288,22 @@ def sync_employee(db: Session, emp: Employee, create: bool = False) -> LeadSheet
     try:
         if sheet is None:
             sheet = create_sheet(db, emp, conn)
+        now = datetime.now(timezone.utc)
+        fp, modified = _fingerprint(db, emp, sheet), _modified(db, conn, sheet)
+        recent = sheet.checked_at is not None and now - _aware(sheet.checked_at) < FULL_CHECK
+        if (recent and sheet.pushed_values is not None and fp == sheet.fingerprint
+                and modified is not None and modified == sheet.sheet_modified):
+            # nothing changed on either side: skip loading every lead (big sheets took ~20 s each time)
+            sheet.status, sheet.last_error = "active", None
+            db.commit()
+            return sheet
         if sheet.last_pushed_at is not None and sheet.pushed_values is not None:
             pull(db, sheet, emp, conn)  # the employee's edits first, so the rewrite never loses them
         # sheets written before the snapshot existed: rewrite once to record it (reading them could undo CRM changes)
         push(db, sheet, emp, conn, force=sheet.pushed_values is None)
+        db.flush()
+        sheet.fingerprint, sheet.sheet_modified = _fingerprint(db, emp, sheet), _modified(db, conn, sheet)
+        sheet.checked_at = now
         sheet.status, sheet.last_error = "active", None
     except gmail.GmailError as e:
         db.rollback()

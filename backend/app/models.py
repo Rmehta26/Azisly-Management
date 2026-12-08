@@ -437,6 +437,10 @@ class LeadSheet(TenantMixin, Base):
     # What the CRM last wrote into the editable cells: {lead code: {column: value}}. Only cells that differ from
     # this were edited by the salesperson; stale cells must never overwrite newer CRM data.
     pushed_values: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Cheap change detection, so an idle sheet costs (almost) nothing every 2 minutes:
+    fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)  # CRM side of the salesperson's leads
+    sheet_modified: Mapped[str | None] = mapped_column(String(40), nullable=True)  # Google's modifiedTime after our write
+    checked_at: Mapped[datetime | None] = _ts(nullable=True)  # last full read + rewrite check
     last_pushed_at: Mapped[datetime | None] = _ts(nullable=True)
     last_pulled_at: Mapped[datetime | None] = _ts(nullable=True)
     last_changes: Mapped[int] = mapped_column(Integer, default=0)

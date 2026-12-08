@@ -1,6 +1,8 @@
 """Salespeople's Google Sheets: created + shared, dropdowns/date pickers, edits in the sheet saved to the CRM
 (only the salesperson's own leads), problems explained in the sheet, reassigned leads removed.
 Google is simulated - nothing leaves this machine."""
+import hashlib
+import json
 import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import unquote
@@ -25,7 +27,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 class FakeSheets:
     def __init__(self):
-        self.files, self.perms, self.batches, self.puts = {}, [], [], 0
+        self.files, self.perms, self.batches, self.puts, self.modified_calls = {}, [], [], 0, 0
 
     def __call__(self, method, url, token=None, **kw):
         if url == gmail.TOKEN_URL:
@@ -40,6 +42,10 @@ class FakeSheets:
             return httpx.Response(200, json={"spreadsheetId": sid,
                                              "spreadsheetUrl": f"https://docs.google.com/spreadsheets/d/{sid}/edit",
                                              "sheets": [{"properties": {"sheetId": 0}}, {"properties": {"sheetId": 1}}]})
+        if method == "GET" and (m := re.fullmatch(re.escape(svc.DRIVE) + r"/(\w+)", url)):
+            self.modified_calls += 1  # Google's modifiedTime changes whenever the content does
+            digest = hashlib.sha256(json.dumps(self.files[m[1]]["tabs"], default=str).encode()).hexdigest()
+            return httpx.Response(200, json={"modifiedTime": digest[:20]})
         if m := re.fullmatch(re.escape(svc.DRIVE) + r"/(\w+)/permissions", url):
             self.perms.append({"sid": m[1], "notify": kw["params"]["sendNotificationEmail"], **kw["json"]})
             return httpx.Response(200, json={"id": "perm1"})
@@ -51,10 +57,13 @@ class FakeSheets:
             tab = rng.split("!")[0]
             tabs = self.files[sid]["tabs"]
             if method == "POST" and rng.endswith(":clear"):
-                tabs[tab] = []
+                start = re.match(r"A(\d+)", rng.split("!")[1])
+                del tabs.setdefault(tab, [])[(int(start[1]) - 1) if start else 0:]
             elif method == "PUT":
                 self.puts += 1
-                tabs[tab] = [list(r) for r in kw["json"]["values"]]
+                new = [list(r) for r in kw["json"]["values"]]
+                old = tabs.get(tab, [])
+                tabs[tab] = new + old[len(new):]  # written over the old rows; anything below stays until cleared
             elif method == "GET":
                 assert kw["params"]["valueRenderOption"] == "UNFORMATTED_VALUE"
                 return httpx.Response(200, json={"values": tabs.get(tab, [])})
@@ -197,10 +206,20 @@ def test_google_sheet_two_way_sync(client, admin, employees, sheets):
     assert by[c2][col["CRM check"]].startswith("Not saved")
     assert c3 not in by and fake.puts > puts_before
 
-    # ---- nothing changed -> the sheet isn't rewritten
+    # ---- nothing changed -> the sheet isn't read or rewritten (cheap check only), and never emptied mid-rewrite
     puts_before = fake.puts
+    reads = []
+    real = gmail._google
+
+    def spy(method, url, token=None, **kw):
+        if method == "GET" and "/values/" in url:
+            reads.append(url)
+        return real(method, url, token, **kw)
+    gmail._google = spy
     assert client.post("/api/lead-sheets/mine/sync", headers=emp_login).status_code == 200
-    assert fake.puts == puts_before
+    assert fake.puts == puts_before and not reads
+    gmail._google = real
+    assert len(fake.rows(sid)) == len(codes) + 1 - 0  # header + Yatin's 2 leads, no leftovers below
 
     # ---- the CRM changes a lead (e.g. a student clicked an email): the old value still in the sheet must NOT
     #      undo it on the next sync (regression: a sync turned "Link Clicked" back into "Email Sent")
