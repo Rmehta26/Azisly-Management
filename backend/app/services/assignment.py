@@ -299,6 +299,65 @@ def confirm(db: Session, tenant_id: int, user_id: int, req: dict) -> AssignmentB
         raise
 
 
+def still_assigned_by_batch(db: Session, tenant_id: int, batch_ids: list[int]) -> dict[int, int]:
+    """How many leads each batch still owns (not reassigned / unassigned since)."""
+    from sqlalchemy import func
+    if not batch_ids:
+        return {}
+    return dict(db.execute(select(LeadAssignment.batch_id, func.count()).where(
+        LeadAssignment.tenant_id == tenant_id, LeadAssignment.batch_id.in_(batch_ids),
+        LeadAssignment.is_active.is_(True)).group_by(LeadAssignment.batch_id)).all())
+
+
+def undo_batch(db: Session, tenant_id: int, user_id: int, batch_id: int, reason: str) -> int:
+    """Unassign every lead this batch gave out that still belongs to the same person (leads reassigned since are
+    left alone). Students' statuses, notes and follow-ups stay; assignment history records the undo.
+    Done in bulk so a 37k-lead batch takes seconds."""
+    if not reason or not reason.strip():
+        raise AssignmentError("A reason is required to undo an assignment")
+    batch = db.get(AssignmentBatch, batch_id)
+    if not batch or batch.tenant_id != tenant_id:
+        raise AssignmentError("Assignment not found")
+    rows = db.execute(select(LeadAssignment.id, LeadAssignment.lead_id, LeadAssignment.employee_id).where(
+        LeadAssignment.tenant_id == tenant_id, LeadAssignment.batch_id == batch_id,
+        LeadAssignment.is_active.is_(True))).all()
+    now = datetime.now(timezone.utc)
+    undone = 0
+    try:
+        for part in _chunks(rows, 900):
+            by_emp: dict[int, list[tuple[int, int]]] = {}
+            for aid, lid, emp in part:
+                by_emp.setdefault(emp, []).append((aid, lid))
+            for emp, items in by_emp.items():
+                lids = [lid for _, lid in items]
+                # only leads still owned by that person (a later reassignment wins)
+                owned = set(db.scalars(select(CourseLead.id).where(
+                    CourseLead.id.in_(lids), CourseLead.assigned_employee_id == emp)).all())
+                if not owned:
+                    continue
+                aids = [aid for aid, lid in items if lid in owned]
+                db.execute(update(LeadAssignment).where(LeadAssignment.id.in_(aids))
+                           .values(is_active=False, ended_at=now, end_reason=f"Undo: {reason}")
+                           .execution_options(synchronize_session=False))
+                db.execute(update(CourseLead).where(CourseLead.id.in_(owned), CourseLead.assigned_employee_id == emp)
+                           .values(assigned_employee_id=None, assigned_at=None, updated_at=now)
+                           .execution_options(synchronize_session=False))
+                db.add_all(LeadAssignmentHistory(tenant_id=tenant_id, lead_id=lid, action="unassigned",
+                                                 from_employee_id=emp, to_employee_id=None,
+                                                 reason=f"Undo of assignment #{batch_id}: {reason}",
+                                                 batch_id=batch_id, performed_by=user_id, created_at=now)
+                           for lid in owned)
+                undone += len(owned)
+            db.flush()
+        batch.plan = {**(batch.plan or {}), "undone": {"at": now.isoformat(), "by": user_id, "leads": undone,
+                                                       "reason": reason}}
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return undone
+
+
 def reassign(db: Session, tenant_id: int, user_id: int, lead_ids: list[int], to_employee_id: int | None,
              reason: str) -> AssignmentBatch | None:
     """Authorized manual reassignment (or unassignment when to_employee_id is None). Reason is mandatory."""

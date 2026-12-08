@@ -85,12 +85,15 @@ def reassign(body: ReassignIn, request: Request, user: User = Depends(require_ma
             "batch_id": batch.id if batch else None}
 
 
-def _batch(db: Session, b: AssignmentBatch) -> dict:
+def _batch(db: Session, b: AssignmentBatch, still: int | None = None) -> dict:
     notifs = db.scalars(select(AssignmentNotification).where(AssignmentNotification.batch_id == b.id)
                         .options(selectinload(AssignmentNotification.employee),
                                  selectinload(AssignmentNotification.course))).all()
+    if still is None:
+        still = engine.still_assigned_by_batch(db, b.tenant_id, [b.id]).get(b.id, 0)
     return {"id": b.id, "method": b.method, "course_id": b.course_id, "total_leads": b.total_leads, "plan": b.plan,
-            "created_at": ser.iso(b.created_at), "created_by": b.created_by,
+            "created_at": ser.iso(b.created_at), "created_by": b.created_by, "still_assigned": still,
+            "undone": (b.plan or {}).get("undone"),
             "notifications": [ser.notification(n) for n in notifs]}
 
 
@@ -98,7 +101,25 @@ def _batch(db: Session, b: AssignmentBatch) -> dict:
 def batches(user: User = Depends(require_manager), db: Session = Depends(get_db)):
     rows = db.scalars(select(AssignmentBatch).where(AssignmentBatch.tenant_id == user.tenant_id)
                       .order_by(AssignmentBatch.id.desc()).limit(200)).all()
-    return [_batch(db, b) for b in rows]
+    still = engine.still_assigned_by_batch(db, user.tenant_id, [b.id for b in rows])
+    return [_batch(db, b, still.get(b.id, 0)) for b in rows]
+
+
+class UndoIn(BaseModel):
+    reason: str
+
+
+@router.post("/batches/{batch_id}/undo")
+def undo_batch(batch_id: int, body: UndoIn, request: Request, user: User = Depends(require_manager),
+               db: Session = Depends(get_db)):
+    """Unassign the leads of one assignment that still belong to the person it gave them to."""
+    try:
+        n = engine.undo_batch(db, user.tenant_id, user.id, batch_id, body.reason)
+    except engine.AssignmentError as e:
+        raise HTTPException(400, str(e))
+    audit(db, user, "assignment.undo", "assignment_batch", batch_id, {"leads": n, "reason": body.reason}, request)
+    db.commit()
+    return {**_batch(db, db.get(AssignmentBatch, batch_id)), "undone_leads": n}
 
 
 @router.get("/batches/{batch_id}")

@@ -107,6 +107,8 @@ export default function Assignment() {
 
       <Reassign employees={active} onDone={() => notifs.reload()} />
 
+      <PastAssignments courses={courses.data || []} employees={employees.data || []} onDone={() => { notifs.reload(); employees.reload() }} key={result?.id || 0} />
+
       <div className="card overflow-x-auto">
         <div className="mb-2 flex items-center justify-between"><h2 className="h2">Assignment notifications</h2><button className="btn-secondary" onClick={notifs.reload}>Refresh</button></div>
         <ErrorBox error={notifs.error} />
@@ -125,6 +127,51 @@ export default function Assignment() {
           </tbody>
         </table>
       </div>
+    </div>
+  )
+}
+
+// Every assignment made so far, with an Undo for mistakes (e.g. a whole course given to one person).
+function PastAssignments({ courses, employees, onDone }) {
+  const list = useAsync(() => api('/assignments/batches'), [])
+  const [busy, setBusy] = useState(null)
+  const [msg, setMsg] = useState(null)
+  const [err, setErr] = useState(null)
+  const courseName = (id) => courses.find((c) => c.id === id)?.name || (id ? `Course #${id}` : 'Several')
+  const names = (b) => {
+    const ids = Object.keys(b.plan || {}).filter((k) => /^\d+$/.test(k))
+    return ids.length ? ids.map((k) => `${employees.find((e) => String(e.id) === k)?.full_name || `#${k}`} (${b.plan[k]?.count ?? b.plan[k]})`).join(', ') : '—'
+  }
+  const undo = async (b) => {
+    const reason = window.prompt(`Undo assignment #${b.id}?\n\n${b.still_assigned.toLocaleString()} lead(s) will become unassigned again (only leads still with the person this assignment gave them to). Their statuses, notes and follow-ups stay.\n\nType a reason to continue:`)
+    if (!reason || !reason.trim()) return
+    setErr(null); setMsg(null); setBusy(b.id)
+    try {
+      const r = await api(`/assignments/batches/${b.id}/undo`, { method: 'POST', body: { reason } })
+      setMsg(`Assignment #${b.id} undone: ${r.undone_leads.toLocaleString()} lead(s) are unassigned again. Salespeople's Google Sheets update within 2 minutes.`)
+      list.reload(); onDone()
+    } catch (e) { setErr(e.message) } finally { setBusy(null) }
+  }
+  return (
+    <div className="card overflow-x-auto">
+      <div className="mb-2 flex items-center justify-between">
+        <div><h2 className="h2">Past assignments</h2>
+          <p className="text-xs text-slate-500">Undo gives the leads back to "unassigned" (e.g. if leads went to the wrong person). Leads reassigned since then are left alone. History is kept.</p></div>
+        <button className="btn-secondary" onClick={list.reload}>Refresh</button>
+      </div>
+      <ErrorBox error={list.error || err} />
+      {msg && <Notice tone="green">{msg}</Notice>}
+      <table className="table">
+        <thead><tr><th>#</th><th>When</th><th>Course</th><th>How</th><th>Given to</th><th>Leads</th><th>Still with them</th><th /></tr></thead>
+        <tbody>{(list.data || []).map((b) => (
+          <tr key={b.id}>
+            <td>{b.id}</td><td className="whitespace-nowrap">{fmtDate(b.created_at)}</td><td>{courseName(b.course_id)}</td>
+            <td>{b.method === 'round_robin' && !b.created_by ? 'Engaged (Mergo)' : b.method.replace('_', ' ')}</td>
+            <td className="max-w-xs text-xs">{names(b)}</td><td>{b.total_leads.toLocaleString()}</td><td>{b.still_assigned.toLocaleString()}</td>
+            <td>{b.undone ? <span className="text-xs text-slate-500">Undone {fmtDate(b.undone.at)}</span>
+              : b.still_assigned > 0 && <button className="btn-secondary text-red-700" disabled={busy === b.id} onClick={() => undo(b)}>{busy === b.id ? 'Undoing…' : 'Undo'}</button>}</td>
+          </tr>))}</tbody>
+      </table>
     </div>
   )
 }
