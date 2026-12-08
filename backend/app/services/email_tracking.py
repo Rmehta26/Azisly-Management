@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import base64
 import html
+import logging
 import re
+import threading
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from email.utils import parseaddr
@@ -142,11 +144,21 @@ def _by_tid(db: Session, tid: str) -> EmailMessage | None:
     return db.scalar(select(EmailMessage).where(EmailMessage.tracking_id == tid)) if re.fullmatch(r"[0-9a-f]{32}", tid or "") else None
 
 
+TRACKED = ("sent", "mergo")  # mergo: sent by Mergo from Gmail, tracked by the CRM's own link + image
+
+
+def _mergo_sent(m: EmailMessage, now: datetime) -> None:
+    """A Mergo email shows activity: it was sent, even if Mergo's own status hasn't arrived yet."""
+    if m.send_status == "mergo":
+        m.send_status, m.sent_at = "sent", m.sent_at or now
+
+
 def record_open(db: Session, tid: str, user_agent: str = "") -> None:
     m = _by_tid(db, tid)
-    if not m or m.send_status != "sent":
+    if not m or m.send_status not in TRACKED:
         return
     now = datetime.now(timezone.utc)
+    _mergo_sent(m, now)
     # one estimated open per minute per email (image reloads / several proxies fetching at once)
     if add_event(db, m, "opened", "pixel", now, f"open:{tid}:{now:%Y%m%d%H%M}",
                  {"user_agent": user_agent[:300], "estimated": True,
@@ -156,6 +168,7 @@ def record_open(db: Session, tid: str, user_agent: str = "") -> None:
         m.last_opened_at = now
         _advance(db, m, "opened", "pixel")
     db.commit()
+    assign_soon(m.tenant_id)
 
 
 def record_click(db: Session, tid: str, idx: int, user_agent: str = "") -> str | None:
@@ -164,9 +177,10 @@ def record_click(db: Session, tid: str, idx: int, user_agent: str = "") -> str |
     if not m or idx < 0 or idx >= len(m.links or []):
         return None
     url = m.links[idx]
-    if m.send_status != "sent":
+    if m.send_status not in TRACKED:
         return url
     now = datetime.now(timezone.utc)
+    _mergo_sent(m, now)
     if add_event(db, m, "clicked", "click", now, f"click:{tid}:{idx}:{now:%Y%m%d%H%M}",
                  {"url": url, "user_agent": user_agent[:300]}):
         m.click_count += 1
@@ -174,7 +188,47 @@ def record_click(db: Session, tid: str, idx: int, user_agent: str = "") -> str |
         m.last_clicked_at = now
         _advance(db, m, "link_clicked", "click")
     db.commit()
+    assign_soon(m.tenant_id)
     return url
+
+
+# --------------------------------------------------------------------------- engaged -> sales team, right away
+_assign_lock = threading.Lock()
+_assign_again: set[int] = set()
+
+
+def assign_soon(tenant_id: int) -> None:
+    """A student just opened, clicked or replied: hand engaged, unassigned leads to their outreach team now (in
+    the background, so the student's click/open isn't slowed down). Runs one at a time; a request arriving
+    meanwhile makes it run once more."""
+    def run():
+        from ..db import SessionLocal
+        from . import engagement
+        while True:
+            with _assign_lock:
+                if tenant_id not in _assign_again:
+                    _running.discard(tenant_id)
+                    return
+                _assign_again.discard(tenant_id)
+            try:
+                with SessionLocal() as db:
+                    res = engagement.assign_engaged(db, tenant_id)
+                engagement.notify(res["batch_ids"])
+            except Exception:  # never break tracking
+                logging.getLogger("azisly.engagement").exception("assigning engaged leads failed")
+
+    with _assign_lock:
+        _assign_again.add(tenant_id)
+        if tenant_id in _running:
+            return
+        _running.add(tenant_id)
+    if get_settings().environment == "test":
+        run()
+    else:
+        threading.Thread(target=run, name="assign-engaged", daemon=True).start()
+
+
+_running: set[int] = set()
 
 
 # --------------------------------------------------------------------------- replies and bounces (Gmail)
@@ -255,10 +309,12 @@ def process_gmail_message(db: Session, conn: GmailConnection, msg: dict) -> str 
     if m is None and msg.get("threadId"):
         m = db.scalar(q.where(EmailMessage.gmail_thread_id == msg["threadId"]).order_by(EmailMessage.id.desc()))
     if m is None and sender:
-        m = db.scalar(q.where(EmailMessage.to_email == sender, EmailMessage.send_status == "sent")
+        # includes Mergo emails (sent from this Gmail by Mergo; the CRM knows each recipient)
+        m = db.scalar(q.where(EmailMessage.to_email == sender, EmailMessage.send_status.in_(TRACKED))
                       .order_by(EmailMessage.id.desc()))
     if m is None:
         return None
+    _mergo_sent(m, when)
     if add_event(db, m, "responded", "gmail", _not_before_send(m, when), f"reply:{msg.get('id')}",
                  {"gmail_id": msg.get("id"), "from": sender, "snippet": (msg.get("snippet") or "")[:300]}):
         m.reply_count += 1
@@ -309,6 +365,8 @@ def sync_mailbox(db: Session, conn: GmailConnection) -> dict:
         if conn.status == "error":
             conn.status = "connected"
         db.commit()
+        if stats["replies"]:
+            assign_soon(conn.tenant_id)  # students who replied go to the sales team now
     except gmail.GmailError as e:
         db.rollback()
         conn = db.get(GmailConnection, conn.id)

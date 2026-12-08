@@ -44,6 +44,14 @@ def _course(db: Session, tenant_id: int, course_id: int) -> Course:
     return c
 
 
+def _engaged_rule(db: Session, tenant_id: int, a: dict | None) -> dict | None:
+    """With the company rule "assign engaged students only" on, an outreach never hands out leads at launch:
+    each lead goes to the team when the student opens, clicks or replies."""
+    if a and get_tenant_settings(db, tenant_id).get("assign_engaged_only"):
+        return {**a, "when": "engaged"}
+    return a
+
+
 def preview(db: Session, tenant_id: int, req: dict) -> dict:
     course = _course(db, tenant_id, req["course_id"])
     spec = effective_filters(req.get("filters"), req.get("excluded_student_ids"))
@@ -68,7 +76,7 @@ def preview(db: Session, tenant_id: int, req: dict) -> dict:
         owned_by[emp_names.get(o, f"#{o}")] = owned_by.get(emp_names.get(o, f"#{o}"), 0) + 1
     out["already_owned_by"] = owned_by
 
-    a = req.get("assign")
+    a = _engaged_rule(db, tenant_id, req.get("assign"))
     if a and a.get("employee_ids") and a.get("when", "engaged") == "engaged":
         emps = engine._active_employees(db, tenant_id, a["employee_ids"])
         out["assign_when"] = "engaged"
@@ -140,7 +148,7 @@ def preview(db: Session, tenant_id: int, req: dict) -> dict:
 def launch(db: Session, tenant_id: int, user_id: int, req: dict) -> Outreach:
     course = _course(db, tenant_id, req["course_id"])
     spec = effective_filters(req.get("filters"), req.get("excluded_student_ids"))
-    em, wa, a = req.get("email") or {}, req.get("whatsapp") or {}, req.get("assign") or {}
+    em, wa, a = req.get("email") or {}, req.get("whatsapp") or {}, _engaged_rule(db, tenant_id, req.get("assign")) or {}
     if wa.get("enabled"):
         validate_whatsapp_template(db, tenant_id, wa.get("template"), wa.get("language") or "en", wa.get("params") or [])
     if em.get("delivery") == "platform" and not (em.get("subject") and em.get("body")):

@@ -31,10 +31,24 @@ class AssignIn(BaseModel):
     expected_total: int | None = None  # total shown in preview; confirm fails if the selection changed
 
 
+def _engaged_only(db: Session, user: User, body: AssignIn) -> None:
+    """Company rule (Settings): bulk assignment only hands out students who engaged with the email."""
+    from ..services.tenant_settings import ENGAGED_STATUSES, get_tenant_settings
+    if not get_tenant_settings(db, user.tenant_id).get("assign_engaged_only"):
+        return
+    other = [s for s in (body.statuses or []) if s not in ENGAGED_STATUSES]
+    if other:
+        raise HTTPException(400, "Only students who opened, clicked or replied can be assigned "
+                                 f"(not: {', '.join(other)}). Moving one specific lead is done under Reassign.")
+    body.statuses = list(body.statuses or ENGAGED_STATUSES)
+    body.create_missing_leads = False  # brand-new leads haven't engaged yet
+
+
 @router.post("/preview")
 def preview(body: AssignIn, user: User = Depends(require_manager), db: Session = Depends(get_db)):
     if body.lead_ids is None and body.course_id is None:
         raise HTTPException(400, "Select a course or specific leads")
+    _engaged_only(db, user, body)
     try:
         result = engine.preview(db, user.tenant_id, body.model_dump())
     except engine.AssignmentError as e:
@@ -47,6 +61,7 @@ def preview(body: AssignIn, user: User = Depends(require_manager), db: Session =
 def confirm(body: AssignIn, request: Request, user: User = Depends(require_manager), db: Session = Depends(get_db)):
     if body.lead_ids is None and body.course_id is None:
         raise HTTPException(400, "Select a course or specific leads")
+    _engaged_only(db, user, body)
     try:
         batch = engine.confirm(db, user.tenant_id, user.id, body.model_dump())
     except engine.AssignmentConflict as e:

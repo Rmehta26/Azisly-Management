@@ -34,6 +34,9 @@ SHEETS = "https://sheets.googleapis.com/v4/spreadsheets"
 DRAFTS_UPLOAD = "https://gmail.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media"
 COMPOSE_SCOPE = "https://www.googleapis.com/auth/gmail.compose"
 CHUNK = 5000  # rows per values write
+OPEN_COLUMN = "Open Image"  # extra sheet column: the student's CRM open-tracking image
+LINK_TAG, OPEN_TAG = "{{Course Link}}", "{{" + OPEN_COLUMN + "}}"
+LINK_TEXT = "View the course &amp; apply"
 
 
 class NotReady(RuntimeError):
@@ -58,14 +61,52 @@ def _message(conn_email: str, subject: str, body: str, course: Course | None) ->
     msg["From"] = conn_email
     msg["Subject"] = subject
     msg.set_content(body)
-    msg.add_alternative("<div style=\"font-family:Arial,sans-serif;font-size:14px\">"
-                        + html.escape(body).replace("\n", "<br>") + "</div>", subtype="html")
+    # {{Course Link}} holds each student's own CRM-tracked link (clicks reach the CRM at once) and {{Open Image}}
+    # each student's open-tracking image; Mergo fills both in per recipient from the sheet.
+    text = html.escape(body).replace("\n", "<br>")
+    text = text.replace(LINK_TAG, f'<a href="{LINK_TAG}">{LINK_TEXT}</a>')
+    msg.add_alternative("<div style=\"font-family:Arial,sans-serif;font-size:14px\">" + text
+                        + f'<img src="{OPEN_TAG}" width="1" height="1" alt="" style="display:none"></div>',
+                        subtype="html")
     if course and course.brochure_path and Path(course.brochure_path).exists():
         ctype = mimetypes.guess_type(course.brochure_filename or course.brochure_path)[0] or "application/octet-stream"
         main, sub = ctype.split("/", 1)
         msg.add_attachment(Path(course.brochure_path).read_bytes(), maintype=main, subtype=sub,
                            filename=course.brochure_filename or Path(course.brochure_path).name)
     return msg.as_bytes()
+
+
+def _tracked(db: Session, c: Campaign, rows: list[list], course: Course | None) -> list[list]:
+    """Give each recipient row the CRM's own tracking (like emails the CRM sends itself): a tracked course link
+    and an open image. Opens and clicks then reach the CRM the moment they happen, and replies are matched from
+    the Gmail mailbox - no waiting for Mergo's hourly Merge status. One tracking record per recipient."""
+    import uuid
+    from sqlalchemy import select
+    from ..models import CampaignRecipient, Student
+    from ..models import EmailMessage as Tracked
+    base = get_settings().tracking_base_url.rstrip("/")
+    who = {(st.email or "").strip().lower(): (st.id, r.lead_id) for r, st in db.execute(
+        select(CampaignRecipient, Student).join(Student, Student.id == CampaignRecipient.student_id)
+        .where(CampaignRecipient.campaign_id == c.id)).all()}
+    link_col = MERGO_COLUMNS.index("Course Link")
+    out = []
+    for r in rows:
+        email = str(r[0] or "").strip().lower()
+        sid, lid = who.get(email, (None, None))
+        r = list(r)
+        if sid is None:
+            out.append(r + [""])
+            continue
+        tid = uuid.uuid4().hex
+        link = r[link_col] or (course.application_link if course else "") or ""
+        db.add(Tracked(tenant_id=c.tenant_id, tracking_id=tid, student_id=sid, lead_id=lid,
+                       course_id=c.course_id, campaign_id=c.id, to_email=email, subject=(c.subject or "")[:300],
+                       body=c.body or "", links=[link] if link else [], provider="mergo", send_status="mergo"))
+        if link:
+            r[link_col] = f"{base}/api/t/c/{tid}/0"
+        out.append(r + [f"{base}/api/t/o/{tid}.gif"])
+    db.flush()
+    return out
 
 
 def prepare(db: Session, o: Outreach, c: Campaign) -> dict:
@@ -76,7 +117,7 @@ def prepare(db: Session, o: Outreach, c: Campaign) -> dict:
     conn = gmail.connection(db, o.tenant_id)
     course = db.get(Course, c.course_id) if c.course_id else None
     s = get_settings()
-    rows = test_lock_rows(mergo_rows(db, c))
+    rows = _tracked(db, c, test_lock_rows(mergo_rows(db, c)), course)
     size = int(get_tenant_settings(db, o.tenant_id)["mergo_batch_size"])
     parts = [rows[i:i + size] for i in range(0, len(rows), size)] or [[]]
     tabs = [f"Day {i + 1}" for i in range(len(parts))]
@@ -93,7 +134,7 @@ def prepare(db: Session, o: Outreach, c: Campaign) -> dict:
     sid, url = res["spreadsheetId"], res["spreadsheetUrl"]
     gids = [sh["properties"]["sheetId"] for sh in res["sheets"]]
     for tab, part in zip(tabs, parts):
-        values = [MERGO_COLUMNS] + [["" if v is None else v for v in r] for r in part]
+        values = [MERGO_COLUMNS + [OPEN_COLUMN]] + [["" if v is None else v for v in r] for r in part]
         for i in range(0, len(values), CHUNK):
             call("PUT", f"{SHEETS}/{sid}/values/{quote(tab)}!A{i + 1}", "Google Sheets",
                  params={"valueInputOption": "RAW"}, json={"values": values[i:i + CHUNK]})

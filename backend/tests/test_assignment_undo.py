@@ -54,8 +54,34 @@ def test_undo_assignment(client, admin, employees):
                           .order_by(LeadAssignmentHistory.id)).all()
         assert hist[-1].action == "unassigned" and "Wrong person" in hist[-1].reason
 
+    # ---- company rule "assign engaged students only": bulk assignment picks only opened / clicked / replied
+    from app.services.tenant_settings import update_tenant_settings
+    with SessionLocal() as db:
+        update_tenant_settings(db, tnt, {"assign_engaged_only": True})
+        db.get(CourseLead, ids[1]).status = "opened"  # ids[0] is "interested", ids[2] still "email sent"-ish
+        db.get(CourseLead, ids[2]).status = "email_sent"
+        db.commit()
+    try:
+        assert client.post("/api/assignments/preview", headers=admin, json={
+            "course_id": course.id, "lead_ids": ids[:3], "employee_ids": [yatin], "method": "bulk",
+            "statuses": ["new"]}).status_code == 400  # non-engaged statuses refused
+        p = client.post("/api/assignments/preview", headers=admin, json={
+            "course_id": course.id, "lead_ids": ids[:3], "employee_ids": [yatin], "method": "bulk"}).json()
+        assert p["total_to_assign"] == 1  # only the student who opened
+        r = client.post("/api/assignments/confirm", headers=admin, json={
+            "course_id": course.id, "lead_ids": ids[:3], "employee_ids": [yatin], "method": "bulk",
+            "create_missing_leads": True})
+        assert r.status_code == 200, r.text
+        with SessionLocal() as db:
+            assert [db.get(CourseLead, i).assigned_employee_id for i in ids[:3]] == [None, yatin, None]
+    finally:
+        with SessionLocal() as db:
+            update_tenant_settings(db, tnt, {"assign_engaged_only": False})
+            db.commit()
+
     # undoing again changes nothing; employees can't undo
     assert client.post(f"/api/assignments/batches/{bid}/undo", headers=admin, json={"reason": "again"}).json()["undone_leads"] == 0
+    assert tnt
     from .conftest import EMP_PASS, login
     emp = login(client, "yatin@azisly.ai", EMP_PASS)
     assert client.post(f"/api/assignments/batches/{bid}/undo", headers=emp, json={"reason": "x"}).status_code == 403

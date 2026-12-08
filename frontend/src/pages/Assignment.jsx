@@ -10,11 +10,16 @@ const METHODS = [
   { value: 'custom', label: 'Custom number per employee' },
   { value: 'bulk', label: 'Bulk (all to one employee)' },
 ]
+const ENGAGED = ['opened', 'link_clicked', 'responded']
 
 export default function Assignment() {
   const courses = useAsync(() => api('/courses', { params: { include_inactive: false } }), [])
   const employees = useAsync(() => api('/employees'), [])
   const notifs = useAsync(() => api('/assignments/notifications'), [])
+  const settings = useAsync(() => api('/settings'), [])
+  const engagedOnly = settings.data?.assign_engaged_only !== false
+  const statusOptions = Object.entries(STATUS_LABELS)
+    .filter(([value]) => !engagedOnly || ENGAGED.includes(value)).map(([value, label]) => ({ value, label }))
   const [courseId, setCourseId] = useState('')
   const [f, setF] = useState(EMPTY_FILTERS)
   const [statuses, setStatuses] = useState([])
@@ -34,7 +39,7 @@ export default function Assignment() {
     return {
       course_id: Number(courseId), employee_ids: emps, method,
       student_filters: spec.conditions.length ? spec : null, statuses: statuses.length ? statuses : null,
-      max_leads: maxLeads ? Number(maxLeads) : null, create_missing_leads: createMissing,
+      max_leads: maxLeads ? Number(maxLeads) : null, create_missing_leads: engagedOnly ? false : createMissing,
       custom_counts: method === 'custom' ? Object.fromEntries(emps.map((e) => [e, Number(counts[e] || 0)])) : null,
     }
   }
@@ -56,16 +61,17 @@ export default function Assignment() {
       <h1 className="h1">Assign &amp; reassign leads</h1>
       <p className="text-sm text-slate-500">For new outreach use Course Outreach. Use this page to assign existing leads, reassign them, and resend notification emails.</p>
       <div className="card space-y-4">
+        {engagedOnly && <Notice>Only students who <b>opened</b>, <b>clicked the link in</b> or <b>replied to</b> the course email (Mergo or CRM email) are assigned. Everyone else stays unassigned.</Notice>}
         <div className="grid gap-3 md:grid-cols-3">
           <Field label="1. Course"><select className="input" value={courseId} onChange={(e) => { setCourseId(e.target.value); setPreview(null) }}>
             <option value="">Select course</option>{(courses.data || []).map((c) => <option key={c.id} value={c.id}>{c.name} ({c.lead_count} leads)</option>)}</select></Field>
-          <Field label="Lead status (optional)"><MultiSelect options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))} value={statuses} onChange={setStatuses} /></Field>
+          <Field label={engagedOnly ? 'Lead status (engaged only; empty = all three)' : 'Lead status (optional)'}><MultiSelect options={statusOptions} value={statuses} onChange={setStatuses} /></Field>
           <Field label="Maximum leads to assign (optional)"><input className="input" value={maxLeads} onChange={(e) => setMaxLeads(e.target.value)} placeholder="e.g. 1000" /></Field>
         </div>
         <details className="rounded-lg border border-slate-200 p-3" open>
           <summary className="cursor-pointer text-sm font-semibold">2. Student segment</summary>
           <div className="mt-3"><StudentFilters f={f} setF={setF} courses={[]} employees={[]} /></div>
-          <label className="mt-2 block text-sm"><input type="checkbox" checked={createMissing} onChange={(e) => setCreateMissing(e.target.checked)} /> Create course leads for matching students that don't have one yet</label>
+          {!engagedOnly && <label className="mt-2 block text-sm"><input type="checkbox" checked={createMissing} onChange={(e) => setCreateMissing(e.target.checked)} /> Create course leads for matching students that don't have one yet</label>}
         </details>
         <div className="grid gap-3 md:grid-cols-2">
           <Field label="3. Employees"><MultiSelect options={active.map((e) => ({ value: e.id, label: `${e.full_name} (${e.assigned_leads_count})` }))} value={emps} onChange={(v) => { setEmps(v); setPreview(null) }} /></Field>

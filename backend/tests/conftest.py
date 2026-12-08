@@ -17,6 +17,7 @@ os.environ.update({
     "EMAIL_MODE": "simulation",
     "WHATSAPP_MODE": "simulation",
     "REDIS_URL": "",
+    "ENVIRONMENT": "test",  # background helpers run inline, so tests see their result
 })
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -30,6 +31,15 @@ EMP_PASS = "Test-Employee-Pass-1"
 @pytest.fixture(scope="session")
 def client():
     with TestClient(app) as c:
+        # most tests exercise free assignment; test_engaged_only_rule switches the company rule on
+        from sqlalchemy import select
+        from app.db import SessionLocal
+        from app.models import Tenant
+        from app.services.tenant_settings import update_tenant_settings
+        with SessionLocal() as db:
+            for tid in db.scalars(select(Tenant.id)).all():
+                update_tenant_settings(db, tid, {"assign_engaged_only": False})
+            db.commit()
         yield c
     shutil.rmtree(_TMP, ignore_errors=True)
 

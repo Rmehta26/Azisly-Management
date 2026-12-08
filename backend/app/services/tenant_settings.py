@@ -21,7 +21,12 @@ DEFAULTS = {
     # Each salesperson gets their own Google Sheet of assigned leads (synced both ways every few minutes).
     # Turned on by an admin in Settings -> Integrations once Google is connected.
     "lead_sheets_enabled": False,
+    # Leads go to salespeople only once the student engaged with the email (opened, clicked or replied).
+    # Bulk assignment then only picks engaged leads; moving one specific lead by hand is still possible.
+    "assign_engaged_only": True,
 }
+
+ENGAGED_STATUSES = ("opened", "link_clicked", "responded")
 
 _TEMPLATE_NAME = re.compile(r"^[a-z0-9_]{1,512}$")
 
