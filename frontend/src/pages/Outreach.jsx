@@ -97,7 +97,7 @@ export default function Outreach() {
   const [excluded, setExcluded] = useState([])
   const [emps, setEmps] = useState(null)
   const [openId, setOpenId] = useState(null) // past outreach whose Mergo sheet / team panel is open
-  const [delivery, setDelivery] = useState('mergo')
+  const [delivery, setDelivery] = useState('platform')
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
   const [wa, setWa] = useState({ enabled: false, template: '', language: 'en', params: '' })
@@ -188,17 +188,17 @@ export default function Outreach() {
 
       <Step n="4" title="Email">
         <div className="flex flex-wrap gap-4 text-sm">
-          <label><input type="radio" checked={delivery === 'mergo'} onChange={() => setDelivery('mergo')} /> Send with <b>Mergo</b> (the CRM makes the Google Sheet of all recipients + the Gmail draft with the brochure; you click Send in Mergo)</label>
-          <label><input type="radio" checked={delivery === 'platform'} onChange={() => setDelivery('platform')} /> Send from this platform (the CRM sends it)</label>
+          <label><input type="radio" checked={delivery === 'platform'} onChange={() => setDelivery('platform')} /> <b>Send from the CRM (automatic)</b>: the CRM sends every email itself (up to the daily limit, the rest the next days), with the brochure link; opens, clicks and replies come in by themselves and engaged students are assigned</label>
+          <label><input type="radio" checked={delivery === 'mergo'} onChange={() => setDelivery('mergo')} /> Send with Mergo (manual: the CRM makes the Google Sheet + Gmail draft; you click Send in Mergo)</label>
           <label><input type="radio" checked={delivery === 'none'} onChange={() => setDelivery('none')} /> No email</label>
         </div>
         {delivery !== 'none' && (
           <>
             <Field label="Subject"><input className="input" value={subject} onChange={(e) => setSubject(e.target.value)} /></Field>
             <Field label="Sample mail"><textarea className="input" rows={7} value={body} onChange={(e) => setBody(e.target.value)} /></Field>
-            <p className="text-xs text-slate-500">Placeholders: {'{{student_name}} {{course_name}} {{course_link}} {{college_name}} {{passing_year}}'}</p>
-            {delivery === 'mergo' && course && (course.brochure_filename
-              ? <p className="text-sm text-emerald-700">Brochure attached to the Gmail draft: <b>{course.brochure_filename}</b></p>
+            <p className="text-xs text-slate-500">Placeholders: {'{{student_name}} {{course_name}} {{course_link}} {{brochure_link}} {{college_name}} {{passing_year}}'}</p>
+            {course && (course.brochure_filename
+              ? <p className="text-sm text-emerald-700">{delivery === 'mergo' ? 'Brochure attached to the Gmail draft' : 'Brochure download link added to each email (a download counts as a click)'}: <b>{course.brochure_filename}</b></p>
               : <p className="text-sm text-amber-700">No brochure for {course.name} yet — upload one in Course Management to attach it.</p>)}
             <div className="flex flex-wrap gap-2">
               <button className="btn-secondary" disabled={!courseId} onClick={() => run(async () => setTestMail(await api('/outreach/test-email', { method: 'POST', body: { course_id: Number(courseId), subject, body, filters: spec || {} } })))}>Preview with a real student</button>

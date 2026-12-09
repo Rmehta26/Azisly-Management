@@ -87,8 +87,9 @@ def _html_body(body: str, tid: str, links: list[str], unsub: str) -> str:
     out, pos = [], 0
     for m in URL_RE.finditer(body):
         out.append(html.escape(body[pos:m.start()]))
-        i = links.index(m.group(0))
-        out.append(f'<a href="{base}/api/t/c/{tid}/{i}">{html.escape(m.group(0))}</a>')
+        url = m.group(0)
+        href = f"{base}/api/t/c/{tid}/{links.index(url)}" if url in links else html.escape(url)  # untracked
+        out.append(f'<a href="{href}">{html.escape(url)}</a>')
         pos = m.end()
     out.append(html.escape(body[pos:]))
     text = "".join(out).replace("\n", "<br>\n")
@@ -111,7 +112,8 @@ def tracked_send(db: Session, *, student: Student, subject: str, body: str, user
         raise EmailError("Subject and message are required")
     s = get_settings()
     tid = uuid.uuid4().hex
-    links = list(dict.fromkeys(URL_RE.findall(body)))
+    # an unsubscribe link must never count as a click (that would mark the student engaged and assign them)
+    links = [u for u in dict.fromkeys(URL_RE.findall(body)) if "/api/public/unsubscribe" not in u]
     unsub = f"{s.tracking_base_url.rstrip('/')}/api/public/unsubscribe?token={unsubscribe_token(student.tenant_id, student.id)}"
     domain = (s.email_from_address.split("@")[-1] or "azisly.local").strip()
     m = EmailMessage(tenant_id=student.tenant_id, tracking_id=tid, student_id=student.id,

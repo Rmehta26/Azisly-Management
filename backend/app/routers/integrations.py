@@ -173,6 +173,24 @@ async def whatsapp_webhook(request: Request, x_hub_signature_256: str | None = H
 
 
 # --------------------------------------------------------------------------- public unsubscribe
+@router.get("/public/brochure/{token}")
+def public_brochure(token: str, db: Session = Depends(get_db)):
+    """Course brochure for students (link inside CRM-sent course emails; signed, so only real links work)."""
+    from pathlib import Path
+    from fastapi.responses import FileResponse
+    from ..models import Course
+    try:
+        data = jwt.decode(token, get_settings().secret_key, algorithms=["HS256"])
+        assert data.get("p") == "brochure"
+    except Exception:
+        raise HTTPException(404, "Brochure not found")
+    c = db.get(Course, data["c"])
+    if not c or c.tenant_id != data["t"] or not c.brochure_path or not Path(c.brochure_path).exists():
+        raise HTTPException(404, "This brochure is no longer available")
+    return FileResponse(c.brochure_path, filename=c.brochure_filename or Path(c.brochure_path).name,
+                        content_disposition_type="inline")
+
+
 @router.get("/public/unsubscribe", response_class=HTMLResponse)
 def unsubscribe(token: str, db: Session = Depends(get_db)):
     try:

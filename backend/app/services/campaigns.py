@@ -41,8 +41,19 @@ def unsubscribe_token(tenant_id: int, student_id: int, channel: str = "email") -
 
 
 def unsubscribe_url(tenant_id: int, student_id: int) -> str:
-    base = get_settings().public_app_url.rstrip("/")
+    # the public (tracking) address: students open it from their own phone / laptop, not this computer
+    base = get_settings().tracking_base_url.rstrip("/")
     return f"{base}/api/public/unsubscribe?token={unsubscribe_token(tenant_id, student_id)}"
+
+
+def brochure_url(course: Course | None) -> str:
+    """Public download link of the course brochure ('' when the course has none). Placed in CRM-sent emails as a
+    tracked link, so a student downloading it counts as a click."""
+    if not course or not course.brochure_path:
+        return ""
+    token = jwt.encode({"t": course.tenant_id, "c": course.id, "p": "brochure"}, get_settings().secret_key,
+                       algorithm="HS256")
+    return f"{get_settings().tracking_base_url.rstrip('/')}/api/public/brochure/{token}"
 
 
 def render(template: str | None, ctx: dict) -> str:
@@ -55,7 +66,7 @@ def context_for(c: Campaign, st: Student, course: Course | None, job: Job | None
         "course_name": course.name if course else "", "course_link": (course.application_link or "") if course else "",
         "job_title": job.title if job else "", "company_name": job.company_name if job else "",
         "application_link": (job.application_link or "") if job else "",
-        "unsubscribe_link": unsubscribe_url(c.tenant_id, st.id),
+        "unsubscribe_link": unsubscribe_url(c.tenant_id, st.id), "brochure_link": brochure_url(course),
     }
 
 
@@ -301,8 +312,9 @@ def _send_one(db: Session, c: Campaign, r: CampaignRecipient, course, job, today
     r.send_date = today
     if c.channel == "email":
         subject, body = render(c.subject, ctx), render(c.body, ctx)
-        if "unsubscribe" not in body.lower():
-            body += f"\n\n---\nTo stop receiving these emails, unsubscribe: {ctx['unsubscribe_link']}"
+        if ctx["brochure_link"] and ctx["brochure_link"] not in body:  # what Mergo attached, as a tracked link
+            body += f"\n\nCourse brochure ({course.brochure_filename or 'PDF'}): {ctx['brochure_link']}"
+        # the unsubscribe footer + List-Unsubscribe header are added by tracked_send (never a tracked link)
         # tracked email (unique tracking id; opens/clicks/replies/bounces recorded against the student)
         from .email_tracking import EmailError, tracked_send
         lead = db.get(CourseLead, r.lead_id) if r.lead_id else None
