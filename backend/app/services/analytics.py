@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..models import (
     AssignmentNotification, Campaign, CampaignRecipient, Course, CourseLead, Employee, FollowUp,
-    LeadAssignment, LeadAssignmentHistory, Student, WhatsAppEvent,
+    LeadAssignment, LeadAssignmentHistory, LeadStatusHistory, Student, WhatsAppEvent,
 )
 
 INTERESTED = ("interested",)
@@ -148,6 +148,112 @@ def assignment_analytics(db: Session, tenant_id: int) -> dict:
         "by_course": [{"course": c, "count": n} for c, n in by_course],
         "notification_status": dict(notif),
     }
+
+
+# ----------------------------------------------------------------- presentation dashboard (engagement)
+# Funnel step of a status. A lead counts at the furthest step it ever reached (status history included), so a
+# student who opened and later said "not interested" still counts as opened.
+FUNNEL = [("reached", 1), ("opened", 2), ("clicked", 3), ("replied", 4), ("interested", 5), ("converted", 6)]
+_RANK = {"email_sent": 1, "opened": 2, "link_clicked": 3, "responded": 4, "interested": 5,
+         "follow_up_required": 5, "converted": 6}
+ENGAGED = ("opened", "link_clicked", "responded")
+
+
+def _rank(col):
+    return case(*((col == s, r) for s, r in _RANK.items()), else_=0)
+
+
+def engagement_funnel(db: Session, tenant_id: int) -> dict:
+    """Per course and in total: students the course email reached, how many opened / clicked / replied (Mergo and
+    CRM email alike), became interested / converted, and how many engaged students are with a salesperson."""
+    from sqlalchemy import union_all
+    u = union_all(
+        select(LeadStatusHistory.lead_id.label("lid"), _rank(LeadStatusHistory.new_status).label("r"))
+        .where(LeadStatusHistory.tenant_id == tenant_id),
+        select(CourseLead.id.label("lid"), _rank(CourseLead.status).label("r")).where(CourseLead.tenant_id == tenant_id),
+    ).subquery()
+    best = select(u.c.lid, func.max(u.c.r).label("r")).group_by(u.c.lid).having(func.max(u.c.r) > 0).subquery()
+    cols = [func.sum(case((best.c.r >= r, 1), else_=0)) for _, r in FUNNEL]
+    rows = db.execute(
+        select(Course.id, Course.name, *cols,
+               func.sum(case((and_(best.c.r >= 2, CourseLead.assigned_employee_id.is_not(None)), 1), else_=0)),
+               func.sum(case((and_(best.c.r >= 2, CourseLead.assigned_employee_id.is_(None)), 1), else_=0)))
+        .select_from(best).join(CourseLead, CourseLead.id == best.c.lid).join(Course, Course.id == CourseLead.course_id)
+        .group_by(Course.id, Course.name).order_by(Course.id)).all()
+    keys = [k for k, _ in FUNNEL] + ["engaged_assigned", "engaged_unassigned"]
+    courses = [{"course_id": cid, "course_name": name, **{k: int(v or 0) for k, v in zip(keys, vals)}}
+               for cid, name, *vals in rows]
+    total = {k: sum(c[k] for c in courses) for k in keys}
+    return {"steps": [k for k, _ in FUNNEL], "total": total, "courses": courses}
+
+
+def engagement_trend(db: Session, tenant_id: int, days: int = 7) -> dict:
+    """Students who opened / clicked / replied / converted and leads assigned: this period vs the one before."""
+    from datetime import timedelta
+    now = datetime.now(timezone.utc)
+    a, b = now - timedelta(days=days), now - timedelta(days=2 * days)
+
+    def window(start, end):
+        st = dict(db.execute(select(LeadStatusHistory.new_status, func.count(func.distinct(LeadStatusHistory.lead_id)))
+                             .where(LeadStatusHistory.tenant_id == tenant_id, LeadStatusHistory.created_at >= start,
+                                    LeadStatusHistory.created_at < end,
+                                    LeadStatusHistory.new_status.in_(ENGAGED + ("converted",)))
+                             .group_by(LeadStatusHistory.new_status)).all())
+        assigned = _count(db, select(func.count(func.distinct(LeadAssignmentHistory.lead_id))).where(
+            LeadAssignmentHistory.tenant_id == tenant_id, LeadAssignmentHistory.action.in_(["assigned", "reassigned"]),
+            LeadAssignmentHistory.created_at >= start, LeadAssignmentHistory.created_at < end))
+        return {"opened": st.get("opened", 0), "clicked": st.get("link_clicked", 0),
+                "replied": st.get("responded", 0), "converted": st.get("converted", 0), "assigned": assigned}
+    return {"days": days, "current": window(a, now), "previous": window(b, a)}
+
+
+def activity_feed(db: Session, tenant_id: int, limit: int = 30) -> list[dict]:
+    """Latest opens, clicks, replies, interest, conversions and assignments, newest first."""
+    from sqlalchemy.orm import aliased
+    to_emp = aliased(Employee)
+    st = db.execute(
+        select(LeadStatusHistory.created_at, LeadStatusHistory.new_status, LeadStatusHistory.source,
+               Student.id, Student.full_name, Course.name, Employee.full_name)
+        .join(CourseLead, CourseLead.id == LeadStatusHistory.lead_id).join(Student, Student.id == CourseLead.student_id)
+        .join(Course, Course.id == CourseLead.course_id)
+        .outerjoin(Employee, Employee.id == CourseLead.assigned_employee_id)
+        .where(LeadStatusHistory.tenant_id == tenant_id,
+               LeadStatusHistory.new_status.in_(ENGAGED + ("interested", "converted")))
+        .order_by(LeadStatusHistory.id.desc()).limit(limit)).all()
+    asg = db.execute(
+        select(LeadAssignmentHistory.created_at, LeadAssignmentHistory.action, LeadAssignmentHistory.batch_id,
+               LeadAssignmentHistory.performed_by, Student.id, Student.full_name, Course.name, to_emp.full_name)
+        .join(CourseLead, CourseLead.id == LeadAssignmentHistory.lead_id)
+        .join(Student, Student.id == CourseLead.student_id).join(Course, Course.id == CourseLead.course_id)
+        .outerjoin(to_emp, to_emp.id == LeadAssignmentHistory.to_employee_id)
+        .where(LeadAssignmentHistory.tenant_id == tenant_id,
+               LeadAssignmentHistory.action.in_(["assigned", "reassigned"]))
+        .order_by(LeadAssignmentHistory.id.desc()).limit(limit)).all()
+    out = [{"at": at, "kind": status, "source": source, "student_id": sid, "student": name, "course": course,
+            "employee": emp} for at, status, source, sid, name, course, emp in st]
+    out += [{"at": at, "kind": action, "source": "manual" if by else "auto",  # no person = engagement auto-assign
+             "student_id": sid, "student": name, "course": course, "employee": emp}
+            for at, action, batch, by, sid, name, course, emp in asg]
+    out.sort(key=lambda x: x["at"] or datetime.min, reverse=True)
+    for x in out:
+        x["at"] = x["at"].isoformat() if x["at"] else None
+    return out[:limit]
+
+
+def team_performance(db: Session, tenant_id: int) -> list[dict]:
+    """employee_performance + overdue follow-ups and engaged students currently with each person."""
+    now = datetime.now(timezone.utc)
+    overdue = dict(db.execute(select(FollowUp.employee_id, func.count()).where(
+        FollowUp.tenant_id == tenant_id, FollowUp.status == "pending", FollowUp.due_at < now)
+        .group_by(FollowUp.employee_id)).all())
+    engaged = dict(db.execute(select(CourseLead.assigned_employee_id, func.count()).where(
+        CourseLead.tenant_id == tenant_id, CourseLead.status.in_(ENGAGED))
+        .group_by(CourseLead.assigned_employee_id)).all())
+    rows = [r for r in employee_performance(db, tenant_id) if r["status"] == "active"]
+    for r in rows:
+        r["overdue_follow_ups"] = overdue.get(r["employee_id"], 0)
+        r["engaged_waiting"] = engaged.get(r["employee_id"], 0)
+    return sorted(rows, key=lambda r: (-r["converted"], -r["interested"], -r["assigned_leads"]))
 
 
 def campaign_analytics(db: Session, tenant_id: int) -> list[dict]:

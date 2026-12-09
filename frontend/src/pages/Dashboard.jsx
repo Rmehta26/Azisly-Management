@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, download, fmtDate, STATUS_LABELS } from '../api'
@@ -132,6 +132,164 @@ function MyLeadsSection({ mine }) {
   )
 }
 
+// ------------------------------------------------------------------ presentation dashboard (admins / managers)
+const STEP_LABEL = { reached: 'Emails reached', opened: 'Opened', clicked: 'Clicked link', replied: 'Replied', interested: 'Interested', converted: 'Converted' }
+const STEP_COLOR = { reached: 'bg-slate-400', opened: 'bg-sky-500', clicked: 'bg-blue-600', replied: 'bg-indigo-600', interested: 'bg-emerald-500', converted: 'bg-emerald-700' }
+const pct = (a, b) => (b ? Math.round((1000 * a) / b) / 10 : 0)
+const num = (n) => (n ?? 0).toLocaleString('en-IN')
+
+function Kpi({ label, value, now, before, tone = 'text-slate-900', sub }) {
+  const diff = now != null ? now - (before || 0) : null
+  return (
+    <div className="card min-w-0">
+      <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</div>
+      <div className={`mt-1 text-3xl font-bold tabular-nums ${tone}`}>{num(value)}</div>
+      <div className="mt-1 text-xs text-slate-500">
+        {now != null && <span className={diff > 0 ? 'font-semibold text-emerald-600' : diff < 0 ? 'font-semibold text-red-600' : ''}>{num(now)} in last 7 days{diff ? ` (${diff > 0 ? '▲' : '▼'} ${num(Math.abs(diff))})` : ''}</span>}
+        {sub && <span>{now != null ? ' · ' : ''}{sub}</span>}
+      </div>
+    </div>
+  )
+}
+
+function Funnel({ funnel }) {
+  const [courseId, setCourseId] = useState('')
+  const row = courseId ? funnel.courses.find((c) => String(c.course_id) === courseId) : funnel.total
+  if (!row) return null
+  const top = row.reached || 1
+  return (
+    <div className="card space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="h2">Engagement funnel</h2>
+          <p className="text-xs text-slate-500">Mergo and CRM emails together. Each student counts at the furthest step they reached.</p>
+        </div>
+        <select className="input w-auto" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+          <option value="">All courses</option>
+          {funnel.courses.map((c) => <option key={c.course_id} value={c.course_id}>{c.course_name}</option>)}
+        </select>
+      </div>
+      <div className="space-y-2">
+        {funnel.steps.map((s, i) => {
+          const v = row[s] || 0
+          const prev = i ? row[funnel.steps[i - 1]] || 0 : null
+          return (
+            <div key={s} className="grid grid-cols-[9rem_1fr_7.5rem] items-center gap-3 text-sm">
+              <div className="font-medium text-slate-700">{STEP_LABEL[s]}</div>
+              <div className="h-7 rounded-md bg-slate-100">
+                <div className={`flex h-7 items-center rounded-md px-2 text-xs font-semibold text-white ${STEP_COLOR[s]}`}
+                  style={{ width: `${Math.max(v ? 3 : 0, (100 * v) / top)}%`, minWidth: v ? '2.5rem' : 0 }}>{num(v)}</div>
+              </div>
+              <div className="text-right text-xs text-slate-500">{i === 0 ? 'students' : <><b className="text-slate-700">{pct(v, row.reached)}%</b> of reached{prev ? ` · ${pct(v, prev)}% step` : ''}</>}</div>
+            </div>
+          )
+        })}
+      </div>
+      <div className="flex flex-wrap gap-3 border-t border-slate-100 pt-3 text-sm">
+        <span className="rounded-full bg-emerald-50 px-3 py-1 text-emerald-800">Engaged and with a salesperson: <b>{num(row.engaged_assigned)}</b></span>
+        <span className={`rounded-full px-3 py-1 ${row.engaged_unassigned ? 'bg-amber-50 text-amber-800' : 'bg-slate-50 text-slate-600'}`}>Engaged, waiting for assignment: <b>{num(row.engaged_unassigned)}</b></span>
+      </div>
+    </div>
+  )
+}
+
+function TeamTable({ team }) {
+  return (
+    <div className="card overflow-x-auto">
+      <h2 className="h2 mb-3">Team performance</h2>
+      <table className="table">
+        <thead><tr><th>Salesperson</th><th className="text-right">Leads</th><th className="text-right">Engaged</th><th className="text-right">Interested</th><th className="text-right">Converted</th><th className="text-right">Conv. %</th><th className="text-right">Overdue</th></tr></thead>
+        <tbody>{team.map((e) => (
+          <tr key={e.employee_id}>
+            <td className="font-medium">{e.employee_name}</td>
+            <td className="text-right tabular-nums">{num(e.assigned_leads)}</td>
+            <td className="text-right tabular-nums">{num(e.engaged_waiting)}</td>
+            <td className="text-right tabular-nums text-emerald-700">{num(e.interested)}</td>
+            <td className="text-right tabular-nums font-semibold text-emerald-700">{num(e.converted)}</td>
+            <td className="text-right tabular-nums">{e.conversion_rate}%</td>
+            <td className={`text-right tabular-nums ${e.overdue_follow_ups ? 'font-semibold text-red-600' : 'text-slate-400'}`}>{num(e.overdue_follow_ups)}</td>
+          </tr>))}</tbody>
+      </table>
+      <p className="mt-2 text-xs text-slate-500">Engaged = students with this person who opened, clicked or replied and haven't been worked on yet.</p>
+    </div>
+  )
+}
+
+const ACT = {
+  opened: ['👁', 'opened the email', 'text-sky-700'], link_clicked: ['🔗', 'clicked the course link', 'text-blue-700'],
+  responded: ['✉️', 'replied', 'text-indigo-700'], interested: ['⭐', 'is interested', 'text-emerald-700'],
+  converted: ['🎓', 'converted', 'text-emerald-800'], assigned: ['➜', 'assigned to', 'text-slate-700'], reassigned: ['⇄', 'moved to', 'text-slate-700'],
+}
+const ago = (iso) => {
+  if (!iso) return ''
+  const s = (Date.now() - new Date(iso.endsWith('Z') || iso.includes('+') ? iso : `${iso}Z`)) / 1000
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
+  return `${Math.floor(s / 86400)} d ago`
+}
+
+function ActivityFeed({ items }) {
+  return (
+    <div className="card">
+      <h2 className="h2 mb-3">Live activity</h2>
+      {!items.length && <p className="text-sm text-slate-500">Nothing yet. Opens, clicks, replies and assignments appear here as they happen.</p>}
+      <ul className="max-h-96 space-y-2 overflow-y-auto pr-1">
+        {items.map((a, i) => {
+          const [icon, text, tone] = ACT[a.kind] || ['•', a.kind, 'text-slate-700']
+          const isAssign = a.kind === 'assigned' || a.kind === 'reassigned'
+          return (
+            <li key={i} className="flex gap-3 rounded-lg border border-slate-100 px-3 py-2 text-sm">
+              <span className="w-5 text-center">{icon}</span>
+              <div className="min-w-0 flex-1">
+                <Link className="font-medium text-brand-700 hover:underline" to={`/crm/${a.student_id}`}>{a.student}</Link>{' '}
+                <span className={tone}>{text}{isAssign ? <> <b>{a.employee || '—'}</b></> : null}</span>
+                <div className="text-xs text-slate-500">{a.course}{isAssign ? ` · ${a.source === 'auto' ? 'automatic (engaged)' : 'by an admin'}` : a.source && a.source !== 'manual' ? ` · via ${a.source}` : ''}{!isAssign && a.employee ? ` · with ${a.employee}` : ''}</div>
+              </div>
+              <span className="shrink-0 text-xs text-slate-400">{ago(a.at)}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+function PresentationDashboard() {
+  const eng = useAsync(() => api('/analytics/engagement'), [])
+  const [stamp, setStamp] = useState(new Date())
+  const { reload } = eng
+  useEffect(() => {
+    const t = setInterval(() => { reload(); setStamp(new Date()) }, 60000)
+    return () => clearInterval(t)
+  }, [reload])
+  if (eng.error) return <ErrorBox error={eng.error} />
+  if (!eng.data) return <div className="card text-sm text-slate-500">Loading engagement…</div>
+  const { funnel, trend, team, activity } = eng.data
+  const t = funnel.total
+  const c = trend.current, p = trend.previous
+  return (
+    <>
+      <div className="flex items-center gap-2 text-xs text-slate-500">
+        <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" /></span>
+        Live · refreshes every minute · updated {stamp.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+      </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        <Kpi label="Students reached" value={t.reached} sub="by course emails" />
+        <Kpi label="Engaged" value={t.opened} now={c.opened + c.clicked + c.replied} before={p.opened + p.clicked + p.replied} tone="text-sky-700" sub={`${pct(t.opened, t.reached)}% of reached`} />
+        <Kpi label="Replied" value={t.replied} now={c.replied} before={p.replied} tone="text-indigo-700" />
+        <Kpi label="With a salesperson" value={t.engaged_assigned} tone="text-brand-600" sub={t.engaged_unassigned ? `${num(t.engaged_unassigned)} waiting` : 'none waiting'} />
+        <Kpi label="Converted" value={t.converted} now={c.converted} before={p.converted} tone="text-emerald-700" />
+      </div>
+      <Funnel funnel={funnel} />
+      <div className="grid gap-4 lg:grid-cols-5">
+        <div className="lg:col-span-3"><TeamTable team={team} /></div>
+        <div className="lg:col-span-2"><ActivityFeed items={activity} /></div>
+      </div>
+    </>
+  )
+}
+
 export default function Dashboard() {
   const { user, salesView } = useAuth()
   const { data: raw, error, loading } = useAsync(() => api('/analytics/dashboard'), [salesView])
@@ -153,21 +311,7 @@ export default function Dashboard() {
           <MyLeadTiles o={o} />
           <MyAssignedLeads employeeId={salesView ? user.employee_id : undefined} />
         </>
-      ) : (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
-          <Stat label="Total students" value={o.total_students?.toLocaleString()} />
-          <Stat label="Course leads" value={o.total_course_leads?.toLocaleString()} />
-          <Stat label="Unassigned leads" value={o.unassigned_leads?.toLocaleString()} tone="amber" />
-          <Stat label="Active campaigns" value={o.active_campaigns} tone="blue" />
-          <Stat label="Emails sent" value={o.emails_sent} hint={o.emails_simulated ? `+${o.emails_simulated} simulated (not delivered)` : null} />
-          <Stat label="WhatsApp messages" value={o.whatsapp_sent} hint={o.whatsapp_simulated ? `+${o.whatsapp_simulated} simulated` : null} />
-          <Stat label="Interested" value={o.total_interested} tone="green" />
-          <Stat label="Conversions" value={o.total_conversions} tone="green" />
-          <Stat label="Pending follow-ups" value={o.pending_follow_ups} tone="amber" hint={o.overdue_follow_ups ? `${o.overdue_follow_ups} overdue` : null} />
-        </div>
-      )}
-      {!isEmp && data.mine && <MyLeadsSection mine={data.mine} />}
-      <EmailTrackingSection />
+      ) : <PresentationDashboard />}
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="card">
           <h2 className="h2 mb-3">Course-wise leads</h2>
@@ -205,6 +349,21 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+      {!isEmp && (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+          <Stat label="Total students" value={o.total_students?.toLocaleString('en-IN')} />
+          <Stat label="Course leads" value={o.total_course_leads?.toLocaleString('en-IN')} />
+          <Stat label="Unassigned leads" value={o.unassigned_leads?.toLocaleString('en-IN')} tone="amber" />
+          <Stat label="Emails sent" value={o.emails_sent?.toLocaleString('en-IN')} hint={o.emails_simulated ? `+${o.emails_simulated} simulated (not delivered)` : null} />
+          <Stat label="WhatsApp messages" value={o.whatsapp_sent} hint={o.whatsapp_simulated ? `+${o.whatsapp_simulated} simulated` : null} />
+          <Stat label="Pending follow-ups" value={o.pending_follow_ups} tone="amber" hint={o.overdue_follow_ups ? `${o.overdue_follow_ups} overdue` : null} />
+        </div>
+      )}
+      {!isEmp && data.mine && <MyLeadsSection mine={data.mine} />}
+      <details className="card">
+        <summary className="cursor-pointer text-sm font-semibold text-slate-700">System status: Gmail connection and email tracking</summary>
+        <div className="mt-3"><EmailTrackingSection /></div>
+      </details>
     </div>
   )
 }

@@ -42,6 +42,13 @@ def assignments(user: User = Depends(require_manager), db: Session = Depends(get
     return svc.assignment_analytics(db, user.tenant_id)
 
 
+@router.get("/engagement")
+def engagement(user: User = Depends(require_manager), db: Session = Depends(get_db)):
+    """Presentation dashboard: engagement funnel, 7-day trend, team performance and live activity."""
+    return {"funnel": svc.engagement_funnel(db, user.tenant_id), "trend": svc.engagement_trend(db, user.tenant_id),
+            "team": svc.team_performance(db, user.tenant_id), "activity": svc.activity_feed(db, user.tenant_id)}
+
+
 @router.get("/campaigns")
 def campaigns(user: User = Depends(require_manager), db: Session = Depends(get_db)):
     return svc.campaign_analytics(db, user.tenant_id)
