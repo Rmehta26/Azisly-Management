@@ -91,7 +91,7 @@ def test_01b_sheet_selection(client, admin, tmp_path):
     fs.append(["Name", "Contact", "Email Id", "Course", "Batch", None])
     fs.append(["Sheet A", "9700000011", "sheeta@example.com", "B.E./B.Tech", "Passout 2026 (2025 Assessment)"])
     fs.append(["Sheet B", "9700000012", "sheetb@example.com", "MBA", "2nd Year (AY 2025-26)"])
-    fs.append(["Sheet A again", "9700000011", "sheeta.second@example.com", "B.Tech", "2026"])      # same phone
+    fs.append(["Sheet A again", "9700000011", "sheeta.second@example.com", "B.Tech", "2026"])  # same phone, new email: NEW
     fs.append(["Sheet B again", "9700000099", "SheetB@Example.com", "MBA", "2025"])        # same email
     # Junk placeholder phone shared by different students must NOT make them duplicates
     fs.append(["Junk Phone 1", "#N/A123", "junk1@example.com", "BBA", "2026"])
@@ -105,11 +105,11 @@ def test_01b_sheet_selection(client, admin, tmp_path):
     assert r.status_code == 200, r.text
     job = wait_import(client, admin, r.json()["id"], "previewed")
     assert job["sheet_name"] == "Final Sheet" and job["available_sheets"] == ["Combined", "Final Sheet"]
-    assert job["stats"]["total_records"] == 8 and job["stats"]["duplicates_in_file"] == 2, job["stats"]
+    assert job["stats"]["total_records"] == 8 and job["stats"]["duplicates_in_file"] == 1, job["stats"]
     assert "Unnamed: 5" not in job["source_columns"]
     client.post(f"/api/imports/{job['id']}/commit", headers=admin)
     job = wait_import(client, admin, job["id"], "committed")
-    assert job["stats"]["committed_created"] == 6 and job["stats"]["committed_failed"] == 0
+    assert job["stats"]["committed_created"] == 7 and job["stats"]["committed_failed"] == 0
     a = client.post("/api/students/search", headers=admin, json={"filters": {"conditions": [
         {"field": "search", "value": "sheeta@example.com"}]}}).json()["items"][0]
     assert a["qualification"] == "B.Tech" and a["passing_year"] == 2026
@@ -913,7 +913,7 @@ def test_11_analytics_and_misc(client, admin):
     assert a["reassigned_leads"] == 1 and a["active_assignments"] > 0
     assert a["notification_status"].get("simulated", 0) >= 5 and "sent" not in a["notification_status"]
     d = client.get("/api/analytics/dashboard", headers=admin).json()["overview"]
-    assert d["total_students"] == 273 and d["emails_simulated"] >= 4
+    assert d["total_students"] == 274 and d["emails_simulated"] >= 4  # incl. "Sheet A again" (new email)
     # export works
     xl = client.get("/api/students/export", headers=admin, params={"qualification": "MBA"})
     assert xl.status_code == 200

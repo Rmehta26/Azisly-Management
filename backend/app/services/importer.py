@@ -331,12 +331,19 @@ def detect_duplicates(db: Session, job: ImportJob) -> None:
         if r.duplicate_type and r.action == "skip" and r.data.get("full_name"):
             r.action = "create"  # re-evaluated below; un-skips rows that are no longer duplicates
         r.duplicate_type, r.duplicate_student_id = None, None
-        if (e and e in existing_email) or (m and m in existing_mobile):
+        # Company rule: the EMAIL identifies a student. A different email = a new student, even when the mobile
+        # number is the same (siblings / parents' numbers are shared). The mobile only identifies a row that has
+        # no email at all.
+        if e:
+            existing_id, in_file = existing_email.get(e), e in seen_email
+        else:
+            existing_id, in_file = (existing_mobile.get(m), m in seen_mobile) if m else (None, False)
+        if existing_id:
             r.duplicate_type = "existing"
-            r.duplicate_student_id = existing_email.get(e) if e in existing_email else existing_mobile.get(m)
+            r.duplicate_student_id = existing_id
             if r.action == "create":
                 r.action = "skip"  # default: don't overwrite; admin may switch to "update"
-        elif (e and e in seen_email) or (m and m in seen_mobile):
+        elif in_file:
             r.duplicate_type = "in_file"
             r.action = "skip"
         if e and e not in seen_email:
