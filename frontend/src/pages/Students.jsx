@@ -78,7 +78,6 @@ export default function Students() {
         <h1 className="h1">Students</h1>
         <div className="flex flex-wrap gap-2">
           <Link to="/imports" className="btn-secondary">Import students</Link>
-          <button className="btn-secondary" onClick={() => setModal('segment')}>Save as segment</button>
           <button className="btn-secondary" onClick={async () => { const r = await api('/students/export', { method: 'POST', body: { filters: toSpec(applied) }, raw: true }); const b = await r.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'Azisly_Students.xlsx'; a.click() }}>Export to Excel</button>
           <button className="btn-secondary" onClick={() => setModal('duplicates')}>Duplicates</button>
           <button className="btn-secondary" onClick={() => setModal('create')}>Add student</button>
@@ -121,7 +120,6 @@ export default function Students() {
       </div>
       {modal === 'leads' && <CreateLeadsModal courses={courses.data || []} selected={selected} spec={toSpec(applied)} total={list.data?.total} onClose={() => setModal(null)} onDone={(m) => { setMsg(m); setModal(null); list.reload() }} />}
       {modal === 'bulk' && <BulkModal selected={selected} onClose={() => setModal(null)} onDone={(m) => { setMsg(m); setModal(null); list.reload() }} />}
-      {modal === 'segment' && <SegmentModal spec={toSpec(applied)} courses={courses.data || []} employees={employees.data || []} onClose={() => setModal(null)} onDone={(m) => { setMsg(m); setModal(null) }} />}
       {modal === 'duplicates' && <DuplicatesModal onClose={() => setModal(null)} />}
       {modal === 'create' && <CreateStudentModal onClose={() => setModal(null)} onDone={(m) => { setMsg(m); setModal(null); list.reload() }} />}
     </div>
@@ -180,49 +178,6 @@ function BulkModal({ selected, onClose, onDone }) {
           ? <select className="input" value={value} onChange={(e) => setValue(e.target.value)}><option value="">—</option><option value="true">Yes</option><option value="false">No</option></select>
           : <input className="input" value={value} onChange={(e) => setValue(e.target.value)} />}</Field>
         <button className="btn" onClick={submit}>Apply</button>
-      </div>
-    </Modal>
-  )
-}
-
-// The applied filters in plain words, e.g. "Academic qualification: B.Tech, MBA".
-function describeFilters(spec, courses, employees) {
-  const course = Object.fromEntries(courses.map((c) => [String(c.id), c.name]))
-  const emp = Object.fromEntries(employees.map((e) => [String(e.id), e.full_name]))
-  const list = (v, names) => [].concat(v).map((x) => (x === null || x === 'none' ? 'not assigned' : names?.[String(x)] || STATUS_LABELS[x] || x)).join(', ')
-  const label = {
-    search: 'Search', qualification: 'Academic qualification', college: 'College contains', location: 'Location contains',
-    course_interest: 'Course interest', lead_status: 'Lead status', assigned_employee: 'Assigned employee',
-  }
-  return spec.conditions.map((c) => {
-    if (c.field === 'passing_year' && c.operator === 'between') return `Batch from ${c.value[0] || 'any'} to ${c.value[1] || 'any'}`
-    if (c.field === 'passing_year') return `Passing batch: ${list(c.value)}`
-    if (c.field === 'has_email') return c.value ? 'Has an email' : 'No email'
-    if (c.field === 'has_phone') return c.value ? 'Has a phone number' : 'No phone number'
-    return `${label[c.field] || c.field}: ${list(c.value, c.field === 'course_interest' ? course : c.field === 'assigned_employee' ? emp : null)}`
-  })
-}
-
-// A segment = a saved set of Student filters, offered on the Campaigns page so the same filters need not be set again.
-function SegmentModal({ spec, courses = [], employees = [], onClose, onDone }) {
-  const [name, setName] = useState('')
-  const [err, setErr] = useState(null)
-  const lines = describeFilters(spec, courses, employees)
-  return (
-    <Modal title="Save these filters as a segment" onClose={onClose}>
-      <div className="space-y-3 text-sm">
-        <ErrorBox error={err} />
-        <p className="text-slate-600">A segment keeps the filters below under a name, so you can pick it on the Campaigns page instead of setting them again. Optional: Course Outreach doesn't need it.</p>
-        {lines.length ? (
-          <>
-            <Field label="Segment name"><input className="input" value={name} placeholder="e.g. B.Tech 2025 Delhi" onChange={(e) => setName(e.target.value)} /></Field>
-            <div className="rounded-lg bg-slate-50 p-3">
-              <div className="label mb-1">Students matching {spec.op === 'or' ? 'ANY' : 'ALL'} of:</div>
-              <ul className="list-disc space-y-0.5 pl-5">{lines.map((l) => <li key={l}>{l}</li>)}</ul>
-            </div>
-            <button className="btn" disabled={!name.trim()} onClick={async () => { try { await api('/segments', { method: 'POST', body: { name: name.trim(), filters: spec } }); onDone(`Segment "${name.trim()}" saved.`) } catch (e) { setErr(e.message) } }}>Save segment</button>
-          </>
-        ) : <p className="rounded-lg bg-amber-50 p-3 text-amber-800">No filters are applied, so this would just be "all students". Choose filters above and click <b>Apply filters</b> first.</p>}
       </div>
     </Modal>
   )
