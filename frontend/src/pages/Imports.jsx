@@ -62,6 +62,12 @@ function ImportJob({ id, onChange }) {
   const [rows, setRows] = useState(null)
   const [err, setErr] = useState(null)
   const [mapping, setMapping] = useState(null)
+  const [toast, setToast] = useState(null)
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), toast.ok ? 4000 : 8000)
+    return () => clearTimeout(t)
+  }, [toast])
 
   const load = async () => {
     const j = await api(`/imports/${id}`)
@@ -92,7 +98,18 @@ function ImportJob({ id, onChange }) {
   const s = job.stats || {}
   const fix = async (row, updates, action) => {
     setErr(null)
-    try { await api(`/imports/${id}/rows/${row.id}`, { method: 'PATCH', body: { updates, action } }); await load() } catch (e) { setErr(e.message) }
+    const who = row.data?.full_name || `row ${row.row_number}`
+    try {
+      const res = await api(`/imports/${id}/rows/${row.id}`, { method: 'PATCH', body: { updates, action } })
+      await load()
+      const left = (res.issues || []).length
+      setToast({ ok: true, text: action ? `${who}: action set to ${action === 'update' ? 'fill blanks in existing' : action}.`
+        : `${who}: changes saved${left ? ` (still to check: ${res.issues.map((i) => ISSUES[i] || i).join(', ')})` : ''}. They are used when you click Confirm import.` })
+      return true
+    } catch (e) {
+      setToast({ ok: false, text: `${who}: not saved. ${e.message}` })
+      return false
+    }
   }
   const commit = async () => {
     setErr(null)
@@ -103,6 +120,14 @@ function ImportJob({ id, onChange }) {
   }
   return (
     <div className="card space-y-4">
+      {toast && (
+        <div role="status" className={`fixed bottom-6 right-6 z-50 max-w-md rounded-lg border px-4 py-3 text-sm shadow-lg ${toast.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-700'}`}>
+          <div className="flex items-start gap-3">
+            <span>{toast.ok ? '✓' : '⚠'}</span><span className="flex-1">{toast.text}</span>
+            <button className="text-slate-400 hover:text-slate-600" aria-label="Close" onClick={() => setToast(null)}>✕</button>
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="h2">{job.original_filename} <Badge value={job.status} /></h2>
@@ -168,9 +193,17 @@ function ImportJob({ id, onChange }) {
 }
 
 function PreviewRow({ r, editable, onFix }) {
-  const [edit, setEdit] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [v, setV] = useState({ email: r.data.email || '', mobile: r.data.mobile || '', qualification: r.data.qualification_raw || '', passing_year: r.data.passing_year_raw || '' })
   const d = r.data
+  const edit = open && editable // an imported file's rows are never editable, even if a row was open
+  const save = async () => {
+    setSaving(true)
+    const ok = await onFix(r, v)
+    setSaving(false)
+    if (ok) setOpen(false) // on failure the row stays open with what was typed
+  }
   return (
     <tr className={r.issues.length ? 'bg-amber-50/50' : ''}>
       <td>{r.row_number}</td>
@@ -190,8 +223,12 @@ function PreviewRow({ r, editable, onFix }) {
               <option value="update" disabled={r.duplicate_type !== 'existing'}>Fill blanks in existing</option>
               <option value="skip">Skip</option>
             </select>
-            {edit ? <button className="btn" onClick={() => { onFix(r, v); setEdit(false) }}>Save</button>
-              : <button className="btn-secondary" onClick={() => setEdit(true)}>Correct</button>}
+            {edit ? (
+              <div className="flex gap-1">
+                <button className="btn flex-1" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save'}</button>
+                <button className="btn-secondary" disabled={saving} onClick={() => setOpen(false)}>Cancel</button>
+              </div>
+            ) : <button className="btn-secondary" onClick={() => setOpen(true)}>Correct</button>}
           </div>
         ) : (r.result || r.action)}
       </td>
