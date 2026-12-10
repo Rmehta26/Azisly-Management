@@ -18,9 +18,7 @@ export default function Imports() {
     const file = e.target.file.files[0]
     if (!file) return
     const fd = new FormData()
-    fd.append('file', file)
-    if (e.target.source.value) fd.append('data_source', e.target.source.value)
-    if (e.target.sheet.value) fd.append('sheet_name', e.target.sheet.value)
+    fd.append('file', file) // data source = the file name; Excel: first sheet (or sheets with the same columns)
     setBusy(true); setErr(null)
     try { const j = await api('/imports', { method: 'POST', form: fd }); setJobId(j.id); jobs.reload() } catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
@@ -29,12 +27,10 @@ export default function Imports() {
     <div className="space-y-4">
       <Link to="/students" className="text-sm text-brand-600">← Candidates</Link>
       <h1 className="h1">Import candidates</h1>
-      <form onSubmit={upload} className="card grid gap-3 md:grid-cols-2 xl:grid-cols-4 xl:items-end">
-        <Field label="File (.xlsx, .csv, .pdf — scanned PDFs use OCR)"><input name="file" type="file" accept=".xlsx,.csv,.pdf" className="input" /></Field>
-        <Field label="Excel sheet (optional, e.g. Final Sheet)"><input name="sheet" className="input" placeholder="Blank = first sheet" /></Field>
-        <Field label="Data source label"><input name="source" className="input" placeholder="e.g. College fair 2024" /></Field>
+      <form onSubmit={upload} className="card grid gap-3 md:grid-cols-2 md:items-end">
+        <Field label="File (.xlsx, .csv, .txt, .pdf — scanned PDFs use OCR)"><input name="file" type="file" accept=".xlsx,.xlsm,.csv,.txt,.pdf" className="input" /></Field>
         <button className="btn justify-center" disabled={busy}>{busy ? 'Uploading & extracting…' : 'Upload & preview'}</button>
-        <div className="md:col-span-2 xl:col-span-4"><ErrorBox error={err} /></div>
+        <div className="md:col-span-2"><ErrorBox error={err} /></div>
       </form>
       {jobId && <ImportJob id={jobId} onChange={jobs.reload} />}
       <div className="card overflow-x-auto">

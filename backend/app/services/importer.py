@@ -135,16 +135,51 @@ def read_file(path: Path, sheet_name: str | None = None) -> pd.DataFrame:
         first_cols = list(frames[0].columns)
         same = [f for f in frames if list(f.columns) == first_cols]
         return pd.concat(same, ignore_index=True)
-    if ext == ".csv":
-        for enc in ("utf-8-sig", "cp1252", "latin-1"):
-            try:
-                return pd.read_csv(path, dtype=object, encoding=enc, keep_default_na=False)
-            except UnicodeDecodeError:
-                continue
-        raise ValueError("Could not decode CSV file")
+    if ext in (".csv", ".txt"):
+        return read_delimited(path)
     if ext == ".pdf":
         return read_pdf(path)
-    raise ValueError(f"Unsupported file type: {ext}. Use .xlsx, .csv or .pdf")
+    raise ValueError(f"Unsupported file type: {ext}. Use .xlsx, .csv, .txt or .pdf")
+
+
+SEPARATORS = [",", "\t", ";", "|"]
+
+
+def _decode(raw: bytes) -> str:
+    """Text of a .csv/.txt file. Excel's 'Unicode Text (.txt)' is UTF-16; others are UTF-8 or Windows text."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16")
+    for enc in ("utf-8-sig", "cp1252", "latin-1"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    raise ValueError("Could not read the file's text (unknown character encoding)")
+
+
+def detect_separator(text: str) -> str:
+    """The column separator of a table in text form: comma, tab, semicolon or '|'. Picks the one that splits the
+    first lines into the same number (>1) of columns; else the one most used in the header line."""
+    import csv
+    lines = [ln for ln in text.splitlines() if ln.strip()][:30]
+    if not lines:
+        return ","
+    try:
+        return csv.Sniffer().sniff("\n".join(lines), delimiters="".join(SEPARATORS)).delimiter
+    except csv.Error:
+        pass
+    best = max(SEPARATORS, key=lambda s: (len({ln.count(s) for ln in lines}) == 1 and lines[0].count(s) > 0,
+                                          lines[0].count(s)))
+    return best if lines[0].count(best) else ","
+
+
+def read_delimited(path: Path) -> pd.DataFrame:
+    """A table saved as text (.csv or .txt), separated by commas, tabs, semicolons or '|' (detected)."""
+    import io
+    text = _decode(path.read_bytes())
+    sep = detect_separator(text)
+    return pd.read_csv(io.StringIO(text), sep=sep, dtype=object, keep_default_na=False, skipinitialspace=True,
+                       skip_blank_lines=True)
 
 
 def read_pdf(path: Path) -> pd.DataFrame:

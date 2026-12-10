@@ -15,7 +15,7 @@ from ..services import importer
 from ..worker import commit_import_task, stage_import_task
 
 router = APIRouter(prefix="/api/imports", tags=["imports"])
-ALLOWED = {".xlsx", ".xlsm", ".csv", ".pdf"}
+ALLOWED = {".xlsx", ".xlsm", ".csv", ".txt", ".pdf"}
 
 
 def _job(j: ImportJob) -> dict:
@@ -34,7 +34,7 @@ async def upload(request: Request, file: UploadFile = File(...), data_source: st
                  user: User = Depends(require_manager), db: Session = Depends(get_db)):
     ext = Path(file.filename or "").suffix.lower()
     if ext not in ALLOWED:
-        raise HTTPException(400, f"Unsupported file type '{ext}'. Allowed: .xlsx, .csv, .pdf")
+        raise HTTPException(400, f"Unsupported file type '{ext}'. Allowed: .xlsx, .csv, .txt, .pdf")
     max_bytes = get_settings().max_upload_mb * 1024 * 1024
     file.file.seek(0, 2)
     if file.file.tell() > max_bytes:
