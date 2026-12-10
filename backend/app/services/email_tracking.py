@@ -105,8 +105,8 @@ def tracked_send(db: Session, *, student: Student, subject: str, body: str, user
     """Send one email to a student with tracking, record SENT / FAILED / SIMULATED. Consent is enforced."""
     reason = skip_reason(student, "email", _suppressed_values(db, student.tenant_id, "email"))
     if reason:
-        raise EmailError({"no_email": "Student has no email address", "invalid_email": "The email address is "
-                          "marked invalid (bounced?) - verify it first", "opted_out": "Student unsubscribed / opted "
+        raise EmailError({"no_email": "Candidate has no email address", "invalid_email": "The email address is "
+                          "marked invalid (bounced?) - verify it first", "opted_out": "Candidate unsubscribed / opted "
                           "out of email", "suppressed": "Address is on the do-not-email list"}.get(reason, reason))
     if not (subject or "").strip() or not (body or "").strip():
         raise EmailError("Subject and message are required")
@@ -328,7 +328,7 @@ def process_gmail_message(db: Session, conn: GmailConnection, msg: dict) -> str 
         if m.lead_id:  # the student answered: generic rule-based reminders are no longer right
             db.execute(update(FollowUp).where(FollowUp.lead_id == m.lead_id, FollowUp.status == "pending",
                                               FollowUp.source == "rule")
-                       .values(status="cancelled", notes="Cancelled: student replied")
+                       .values(status="cancelled", notes="Cancelled: candidate replied")
                        .execution_options(synchronize_session=False))
     return "reply"
 

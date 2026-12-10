@@ -258,7 +258,7 @@ def send_message(lead_id: int, body: MessageIn, user: User = Depends(get_current
     st = lead.student
     if body.channel == "email":
         if not (st.email and st.email_valid and st.email_opt_in):
-            raise HTTPException(400, "Student has no valid email or has opted out")
+            raise HTTPException(400, "Candidate has no valid email or has opted out")
         if not (body.subject and body.body):
             raise HTTPException(400, "Subject and body are required")
         # tracked email: unique tracking id, Gmail ids, open/click/reply/bounce history on the student
@@ -276,7 +276,7 @@ def send_message(lead_id: int, body: MessageIn, user: User = Depends(get_current
         return {"status": status, "error": err, "simulated": status == "simulated", "email_id": m.id}
     elif body.channel == "whatsapp":
         if not (st.mobile and st.mobile_valid and st.whatsapp_opt_in):
-            raise HTTPException(400, "Student has no WhatsApp opt-in or valid number")
+            raise HTTPException(400, "Candidate has no WhatsApp opt-in or valid number")
         if not body.whatsapp_template:
             raise HTTPException(400, "An approved template name is required")
         try:

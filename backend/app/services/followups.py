@@ -83,7 +83,7 @@ def eligible_leads(db: Session, rule: FollowUpRule, now: datetime | None = None)
 
 
 def _ctx(db: Session, rule: FollowUpRule, st: Student, course: Course) -> dict:
-    return {"student_name": st.full_name, "first_name": (st.full_name or "").split(" ")[0],
+    return {"student_name": st.full_name, "candidate_name": st.full_name, "first_name": (st.full_name or "").split(" ")[0],
             "course_name": course.name, "passing_year": st.passing_year or "", "college_name": st.college or "",
             "course_link": course.application_link or "", "unsubscribe_link": unsubscribe_url(rule.tenant_id, st.id)}
 

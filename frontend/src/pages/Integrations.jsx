@@ -4,7 +4,7 @@ import { useAuth } from '../App'
 import { ErrorBox, Notice, useAsync } from '../components/ui'
 import { GmailCard } from '../components/EmailTracking'
 
-// Each salesperson's own Google Sheet of assigned leads, synced both ways with the CRM.
+// Each salesperson's own Google Sheet of assigned leads, synced both ways with Azisly.ai.
 function LeadSheetsCard() {
   const { user } = useAuth()
   const ov = useAsync(() => api('/lead-sheets'), [])
@@ -21,7 +21,7 @@ function LeadSheetsCard() {
         <div>
           <h2 className="h2">Google Sheets for salespeople</h2>
           <p className="text-xs text-slate-500">Each salesperson gets their own Google Sheet of assigned leads (shared with their company email), with dropdowns and a date calendar.
-            Their edits are saved to the CRM every 2 minutes, so the admin and employee dashboards update by themselves. New leads appear in the sheet, reassigned leads leave it.</p>
+            Their edits are saved to Azisly.ai every 2 minutes, so the admin and employee dashboards update by themselves. New leads appear in the sheet, reassigned leads leave it.</p>
         </div>
         {d && user.role === 'admin' && (d.enabled
           ? <button className="btn-secondary" disabled={!!busy} onClick={() => run('off', () => api('/lead-sheets/disable', { method: 'POST' }))}>Switch off</button>
@@ -84,8 +84,8 @@ export default function Integrations() {
             <div>Credentials configured: {d.whatsapp.configured ? 'Yes' : 'No'}</div>
             <div>Test numbers allowed: {d.whatsapp.test_numbers}</div>
             <p className="text-xs text-slate-500">{d.whatsapp.mode === 'test_allowlist'
-              ? 'Test mode: only the numbers in TEST_ALLOWED_WHATSAPP get real WhatsApp messages; all other students\' messages are only recorded as simulated.'
-              : d.whatsapp.mode === 'simulation' ? 'Simulation: no WhatsApp message leaves the CRM (see docs/WHATSAPP_SETUP.md to test with your own number).' : 'Live: messages go to students.'}</p>
+              ? 'Test mode: only the numbers in TEST_ALLOWED_WHATSAPP get real WhatsApp messages; all other candidates\' messages are only recorded as simulated.'
+              : d.whatsapp.mode === 'simulation' ? 'Simulation: no WhatsApp message leaves Azisly.ai (see docs/WHATSAPP_SETUP.md to test with your own number).' : 'Live: messages go to candidates.'}</p>
             <div>Webhook URL: <code className="break-all">{d.whatsapp.webhook_url}</code></div>
             <div>Verify token set: {d.whatsapp.verify_token_set ? 'Yes' : 'No'}</div>
           </div>
@@ -100,13 +100,13 @@ export default function Integrations() {
       <LeadSheetsCard />
       <form onSubmit={importMergo} className="card space-y-2">
         <h2 className="h2">Import Mergo results</h2>
-        <p className="text-xs text-slate-500">Easiest: link the sheet once in Course Outreach → Past outreach → <b>Mergo sheet &amp; team</b> and the CRM reads it by itself every few minutes. Or by hand: in Google Sheets, open your Mergo campaign sheet and use File → Download → Microsoft Excel (.xlsx) or CSV, then import it here.
-          Mergo's <b>Merge status</b> column (OPENED, CLICKED, RESPONDED, BOUNCED, UNSUBSCRIBED…) updates each student's lead status, opts out unsubscribers and drives the follow-up rules.
+        <p className="text-xs text-slate-500">Easiest: link the sheet once in Course Outreach → Past outreach → <b>Mergo sheet &amp; team</b> and Azisly.ai reads it by itself every few minutes. Or by hand: in Google Sheets, open your Mergo campaign sheet and use File → Download → Microsoft Excel (.xlsx) or CSV, then import it here.
+          Mergo's <b>Merge status</b> column (OPENED, CLICKED, RESPONDED, BOUNCED, UNSUBSCRIBED…) updates each candidate's lead status, opts out unsubscribers and drives the follow-up rules.
           Mergo refreshes statuses hourly; re-importing the same sheet later only adds what changed.</p>
         <div className="flex gap-2"><input type="file" name="file" accept=".xlsx,.csv" className="input" /><button className="btn">Import</button></div>
         <ErrorBox error={err} />
         {res?.merge_status_counts && <Notice>Mergo sheet detected. Merge status counts: {Object.entries(res.merge_status_counts).map(([k, v]) => `${k} ${v}`).join(' · ')}</Notice>}
-        {res && <Notice tone="green">Events received {res.received}, new {res.applied}, duplicates {res.duplicates}, unknown emails {res.unknown_email}, lead status updates {res.status_updates}, unsubscribed {res.unsubscribed}, bounced {res.bounced}, rule follow-ups cancelled {res.follow_ups_cancelled}. Engaged students given to the sales team: {res.auto_assigned ?? 0}{res.engaged_waiting_for_team ? ` (${res.engaged_waiting_for_team} engaged but their course has no team set in Course Outreach)` : ''}.</Notice>}
+        {res && <Notice tone="green">Events received {res.received}, new {res.applied}, duplicates {res.duplicates}, unknown emails {res.unknown_email}, lead status updates {res.status_updates}, unsubscribed {res.unsubscribed}, bounced {res.bounced}, rule follow-ups cancelled {res.follow_ups_cancelled}. Engaged candidates given to the sales team: {res.auto_assigned ?? 0}{res.engaged_waiting_for_team ? ` (${res.engaged_waiting_for_team} engaged but their course has no team set in Course Outreach)` : ''}.</Notice>}
       </form>
       <div className="card overflow-x-auto">
         <h2 className="h2 mb-2">Suppression list</h2>

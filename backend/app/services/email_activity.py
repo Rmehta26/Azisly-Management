@@ -18,7 +18,7 @@ from .email_tracking import IST, ist_day_range, today_ist
 
 # category -> (label, suggested action), in priority order for the queue
 CATEGORIES = {
-    "replied": ("Replied", "Contact the student"),
+    "replied": ("Replied", "Contact the candidate"),
     "clicked": ("Clicked, no reply", "Prioritise follow-up"),
     "opened": ("Opened (estimated), no reply", "Consider a follow-up"),
     "no_engagement": ("No detected engagement", "Follow up as per the sales cadence"),
@@ -148,12 +148,12 @@ def report_text(db: Session, tenant_id: int, day: date) -> tuple[str, str]:
         if n:
             lines.append(f"  {n} - {label} -> {action}")
     if q:
-        lines += ["", "Students:"]
+        lines += ["", "Candidates:"]
         for r in q[:50]:
             lines.append(f"  [{r['category_label']}] {r['student_name']} <{r['email']}> - {r['course_name'] or '-'}"
                          f" - owner {r['owner'] or 'unassigned'}{' (follow-up scheduled)' if r['follow_up_scheduled'] else ''}")
         if len(q) > 50:
-            lines.append(f"  ... and {len(q) - 50} more in the CRM (Dashboard -> Email Tracking)")
+            lines.append(f"  ... and {len(q) - 50} more in Azisly.ai (Dashboard -> Email Tracking)")
     return f"Azisly.ai daily email activity - {day:%d %b %Y}", "\n".join(lines)
 
 

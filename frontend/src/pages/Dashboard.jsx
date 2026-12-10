@@ -23,7 +23,7 @@ function MyLeadTiles({ o }) {
   )
 }
 
-// The salesperson's own Google Sheet (kept in step with the CRM both ways) + Excel upload as the fallback.
+// The salesperson's own Google Sheet (kept in step with Azisly.ai both ways) + Excel upload as the fallback.
 function MySheetCard({ onChanged }) {
   const sheet = useAsync(() => api('/lead-sheets/mine'), [])
   const [busy, setBusy] = useState(false)
@@ -45,7 +45,7 @@ function MySheetCard({ onChanged }) {
         <div>
           <h2 className="h2">My Google Sheet</h2>
           <p className="text-xs text-slate-500">
-            {s ? <>Update the orange columns there (dropdowns; double-click a date cell for the calendar). The CRM saves your changes every 2 minutes, or now with Sync now.
+            {s ? <>Update the orange columns there (dropdowns; double-click a date cell for the calendar). Azisly.ai saves your changes every 2 minutes, or now with Sync now.
               {s.last_synced_at && <> Last synced {fmtDate(s.last_synced_at)}.</>}</>
               : sheet.data?.available ? 'Your sheet appears here once an admin switches on Google Sheets.'
                 : 'Google Sheets isn\'t set up yet. Meanwhile, download the Excel, edit the orange columns and upload it here.'}
@@ -58,7 +58,7 @@ function MySheetCard({ onChanged }) {
         </div>
       </div>
       {s?.status === 'error' && <ErrorBox error={`Sheet sync problem: ${s.last_error}`} />}
-      {s?.problems > 0 && <p className="text-sm text-amber-700">{s.problems} row(s) in your sheet weren't saved — see the "CRM check" column.</p>}
+      {s?.problems > 0 && <p className="text-sm text-amber-700">{s.problems} row(s) in your sheet weren't saved — see the "Check" column.</p>}
       <ErrorBox error={err} />
       {info && <p className="text-sm text-green-700">{info}</p>}
       {upload && <ExcelUpdateModal onClose={() => setUpload(false)} onApplied={onChanged} />}
@@ -77,7 +77,7 @@ function MyAssignedLeads({ employeeId }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="h2">My assigned leads{data ? ` (${data.total})` : ''}</h2>
-          <p className="text-xs text-slate-500">Each student belongs to only one salesperson. You also get this Excel by email whenever new leads are assigned to you.</p>
+          <p className="text-xs text-slate-500">Each candidate belongs to only one salesperson. You also get this Excel by email whenever new leads are assigned to you.</p>
         </div>
         <div className="flex gap-2">
           <button className="btn" disabled={!data?.total} onClick={() => download('/leads/export', params, 'My_Leads.xlsx')}>Download my leads (Excel)</button>
@@ -89,7 +89,7 @@ function MyAssignedLeads({ employeeId }) {
       {data && (data.total ? (
         <div className="overflow-x-auto">
           <table className="table">
-            <thead><tr><th>Student</th><th>Email</th><th>Mobile</th><th>Course</th><th>Status</th><th>Assigned on</th></tr></thead>
+            <thead><tr><th>Candidate</th><th>Email</th><th>Mobile</th><th>Course</th><th>Status</th><th>Assigned on</th></tr></thead>
             <tbody>{data.items.map((l) => (
               <tr key={l.id}>
                 <td><Link className="font-medium text-brand-700 hover:underline" to={`/crm/${l.student_id}`}>{l.student_name}</Link></td>
@@ -162,7 +162,7 @@ function Funnel({ funnel }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="h2">Engagement funnel</h2>
-          <p className="text-xs text-slate-500">Mergo and CRM emails together. Each student counts at the furthest step they reached.</p>
+          <p className="text-xs text-slate-500">Mergo and Azisly.ai emails together. Each candidate counts at the furthest step they reached.</p>
         </div>
         <select className="input w-auto" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
           <option value="">All courses</option>
@@ -180,7 +180,7 @@ function Funnel({ funnel }) {
                 <div className={`flex h-7 items-center rounded-md px-2 text-xs font-semibold text-white ${STEP_COLOR[s]}`}
                   style={{ width: `${Math.max(v ? 3 : 0, (100 * v) / top)}%`, minWidth: v ? '2.5rem' : 0 }}>{num(v)}</div>
               </div>
-              <div className="text-right text-xs text-slate-500">{i === 0 ? 'students' : <><b className="text-slate-700">{pct(v, row.reached)}%</b> of reached{prev ? ` · ${pct(v, prev)}% step` : ''}</>}</div>
+              <div className="text-right text-xs text-slate-500">{i === 0 ? 'candidates' : <><b className="text-slate-700">{pct(v, row.reached)}%</b> of reached{prev ? ` · ${pct(v, prev)}% step` : ''}</>}</div>
             </div>
           )
         })}
@@ -210,7 +210,7 @@ function TeamTable({ team }) {
             <td className={`text-right tabular-nums ${e.overdue_follow_ups ? 'font-semibold text-red-600' : 'text-slate-400'}`}>{num(e.overdue_follow_ups)}</td>
           </tr>))}</tbody>
       </table>
-      <p className="mt-2 text-xs text-slate-500">Engaged = students with this person who opened, clicked or replied and haven't been worked on yet.</p>
+      <p className="mt-2 text-xs text-slate-500">Engaged = candidates with this person who opened, clicked or replied and haven't been worked on yet.</p>
     </div>
   )
 }
@@ -275,7 +275,7 @@ function PresentationDashboard() {
         Live · refreshes every minute · updated {stamp.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <Kpi label="Students reached" value={t.reached} sub="by course emails" />
+        <Kpi label="Candidates reached" value={t.reached} sub="by course emails" />
         <Kpi label="Engaged" value={t.opened} now={c.opened + c.clicked + c.replied} before={p.opened + p.clicked + p.replied} tone="text-sky-700" sub={`${pct(t.opened, t.reached)}% of reached`} />
         <Kpi label="Replied" value={t.replied} now={c.replied} before={p.replied} tone="text-indigo-700" />
         <Kpi label="With a salesperson" value={t.engaged_assigned} tone="text-brand-600" sub={t.engaged_unassigned ? `${num(t.engaged_unassigned)} waiting` : 'none waiting'} />
@@ -351,7 +351,7 @@ export default function Dashboard() {
       </div>
       {!isEmp && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
-          <Stat label="Total students" value={o.total_students?.toLocaleString('en-IN')} />
+          <Stat label="Total candidates" value={o.total_students?.toLocaleString('en-IN')} />
           <Stat label="Course leads" value={o.total_course_leads?.toLocaleString('en-IN')} />
           <Stat label="Unassigned leads" value={o.unassigned_leads?.toLocaleString('en-IN')} tone="amber" />
           <Stat label="Emails sent" value={o.emails_sent?.toLocaleString('en-IN')} hint={o.emails_simulated ? `+${o.emails_simulated} simulated (not delivered)` : null} />

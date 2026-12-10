@@ -20,12 +20,12 @@ import Outreach from './pages/Outreach'
 const AuthCtx = createContext(null)
 export const useAuth = () => useContext(AuthCtx)
 
-// One menu item per job. Related pages are reached from inside these (e.g. Import from Students,
+// One menu item per job. Related pages are reached from inside these (e.g. Import from Candidates,
 // Assign/Reassign from Leads, Integrations & Test Outbox as Settings tabs).
 const NAV = [
   { to: '/', label: 'Dashboard', roles: ['admin', 'manager', 'employee'] },
   { to: '/outreach', label: 'Course Outreach', roles: ['admin', 'manager'] },
-  { to: '/students', label: 'Students', roles: ['admin', 'manager'] },
+  { to: '/students', label: 'Candidates', roles: ['admin', 'manager'] },
   { to: '/leads', label: 'Leads', roles: ['admin', 'manager', 'employee'], employeeLabel: 'My Leads' },
   { to: '/follow-ups', label: 'Follow-ups', roles: ['admin', 'manager', 'employee'] },
   { to: '/campaigns', label: 'Campaigns', roles: ['admin', 'manager'] },
@@ -40,14 +40,14 @@ function TestModeBanner() {
   const { sending, user } = useAuth()
   if (!sending?.test_mode) return null
   const live = sending.email_mode === 'test_allowlist'
-  // team addresses (company domain) vs the test lead(s), so staff are not mistaken for test students
+  // team addresses (company domain) vs the test lead(s), so staff are not mistaken for test candidates
   const all = sending.allowed_test_recipients || []
   const team = all.filter((e) => e.toLowerCase().endsWith('@azisly.ai'))
   const testLeads = all.filter((e) => !team.includes(e))
   return (
     <div className="bg-violet-700 px-4 py-1.5 text-center text-xs font-medium text-white">
       TEST MODE · {live
-        ? <>emails reach only the test lead {testLeads.join(', ') || '(none)'}{team.length > 0 && <> and the team&apos;s own inboxes</>}; no other student is contacted</>
+        ? <>emails reach only the test lead {testLeads.join(', ') || '(none)'}{team.length > 0 && <> and the team&apos;s own inboxes</>}; no other candidate is contacted</>
         : <>no emails or WhatsApp messages leave this computer</>}
       {user.role !== 'employee' && <> · <NavLink to="/settings?tab=outbox" className="underline">see Test Outbox</NavLink></>}
     </div>
@@ -62,7 +62,7 @@ function Layout({ children }) {
     <div className="min-h-screen md:flex">
       <aside className={`${open ? 'block' : 'hidden'} md:block w-full md:w-60 shrink-0 bg-brand-900 text-slate-100 md:min-h-screen`}>
         <div className="px-4 py-4">
-          <div className="text-lg font-bold">Azisly.ai CRM</div>
+          <div className="text-lg font-bold">Azisly.ai</div>
           <div className="text-xs text-slate-300">{tenant?.name}</div>
         </div>
         <nav className="px-2 pb-4">

@@ -31,9 +31,9 @@ Assignment Details:
 - Assignment Date: {assignment_date}
 - Assigned By: {admin_name}
 {course_breakdown}
-The attached Excel file contains the complete details of your assigned students.
+The attached Excel file contains the complete details of your assigned candidates.
 {sheet_line}
-Please log in to the Azisly.ai CRM dashboard to view your leads, update their statuses, contact students, and manage follow-ups.
+Please log in to the Azisly.ai dashboard to view your leads, update their statuses, contact candidates, and manage follow-ups.
 {dashboard_url}
 
 Regards,
@@ -100,7 +100,7 @@ def create_batch_notifications(db: Session, batch_id: int) -> list[int]:
             total_leads=len(group_leads),
             assignment_date=as_utc(batch.created_at).astimezone(timezone(timedelta(hours=5, minutes=30))).strftime("%d %b %Y, %I:%M %p IST"),
             admin_name=admin_name, course_breakdown=breakdown,
-            sheet_line=(f"\nYour Google Sheet (always up to date; changes you make there are saved to the CRM "
+            sheet_line=(f"\nYour Google Sheet (always up to date; changes you make there are saved to Azisly.ai "
                         f"automatically):\n{url}\n" if (url := sheet_url(db, batch.tenant_id, emp_id)) else ""),
             dashboard_url=get_settings().public_app_url,
         )

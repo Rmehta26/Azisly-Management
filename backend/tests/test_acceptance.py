@@ -194,7 +194,7 @@ def _check_notification(client, admin, emp_name, expected_email, course_name, ex
     wb = load_workbook(io.BytesIO(xl.content))
     ws = wb[wb.sheetnames[0]]
     header = [c.value for c in ws[1]]
-    for col in ["Lead ID", "Student ID", "Student Name", "Email Address", "Contact Number", "Academic Qualification",
+    for col in ["Lead ID", "Candidate ID", "Candidate Name", "Email Address", "Contact Number", "Academic Qualification",
                 "Passing Batch", "College", "Azisly.ai Course Assigned", "Lead Status", "Assigned Employee",
                 "Assignment Date", "Last Contacted", "Next Follow-up"]:
         assert col in header
@@ -570,7 +570,7 @@ def test_13_dpdp_erasure(client, admin):
     assert r.status_code == 200, r.text
     assert r.json()["import_rows_cleared"] >= 1
     d = client.get(f"/api/students/{sid}", headers=admin).json()
-    assert d["full_name"] == f"Erased student #{sid}" and d["email"] is None and d["mobile"] is None and d["college"] is None
+    assert d["full_name"] == f"Erased candidate #{sid}" and d["email"] is None and d["mobile"] is None and d["college"] is None
     assert d["erased_at"] and not d["email_opt_in"]
     assert all(e.get("campaign") is None or True for e in d["email_events"])
     assert client.post("/api/students/search", headers=admin, json={"filters": {"conditions": [
@@ -588,7 +588,7 @@ def test_13_dpdp_erasure(client, admin):
         sup = {v for (v,) in db.query(SuppressionEntry.value).all()}
         fake = StudentModel(email=email, email_valid=True, email_opt_in=True)
         assert skip_reason(fake, "email", sup) == "suppressed"
-    assert client.post(f"/api/students/{sid}/erase", headers=admin, json={"reason": "again", "confirm_name": f"Erased student #{sid}"}).status_code == 409
+    assert client.post(f"/api/students/{sid}/erase", headers=admin, json={"reason": "again", "confirm_name": f"Erased candidate #{sid}"}).status_code == 409
     logs = client.get("/api/audit-logs", headers=admin, params={"action": "student.erase"}).json()
     assert logs and logs[0]["entity_id"] == str(sid)
 

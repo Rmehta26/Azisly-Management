@@ -159,7 +159,7 @@ def send_to_student(student_id: int, body: SendIn, user: User = Depends(get_curr
     st = get_student_or_404(db, user, student_id)
     lead = get_lead_or_404(db, user, body.lead_id) if body.lead_id else None
     if lead and lead.student_id != st.id:
-        raise HTTPException(400, "That lead belongs to another student")
+        raise HTTPException(400, "That lead belongs to another candidate")
     if lead is None and user.role == "employee":
         lead = db.scalar(select(CourseLead).where(CourseLead.student_id == st.id,
                                                   CourseLead.assigned_employee_id == user.employee_id))

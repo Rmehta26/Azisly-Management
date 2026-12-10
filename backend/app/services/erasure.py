@@ -19,7 +19,7 @@ def _hash(v: str) -> str:
 
 def erase_student(db: Session, st: Student, reason: str, user_id: int | None) -> dict:
     if st.erased_at:
-        raise ValueError("This student's data was already erased")
+        raise ValueError("This candidate's data was already erased")
     email, mobile = st.email, st.mobile
     report: dict = {"student_id": st.id}
 
@@ -57,7 +57,7 @@ def erase_student(db: Session, st: Student, reason: str, user_id: int | None) ->
     # 4. The student record itself.
     for f in ("email", "mobile", "qualification_raw", "college", "passing_year_raw", "location", "skills"):
         setattr(st, f, None)
-    st.full_name = f"Erased student #{st.id}"
+    st.full_name = f"Erased candidate #{st.id}"
     st.email_opt_in = False
     st.whatsapp_opt_in = False
     st.needs_review = False

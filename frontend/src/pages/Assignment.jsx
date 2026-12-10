@@ -61,7 +61,7 @@ export default function Assignment() {
       <h1 className="h1">Assign &amp; reassign leads</h1>
       <p className="text-sm text-slate-500">For new outreach use Course Outreach. Use this page to assign existing leads, reassign them, and resend notification emails.</p>
       <div className="card space-y-4">
-        {engagedOnly && <Notice>Only students who <b>opened</b>, <b>clicked the link in</b> or <b>replied to</b> the course email (Mergo or CRM email) are assigned. Everyone else stays unassigned.</Notice>}
+        {engagedOnly && <Notice>Only candidates who <b>opened</b>, <b>clicked the link in</b> or <b>replied to</b> the course email (Mergo or Azisly.ai email) are assigned. Everyone else stays unassigned.</Notice>}
         <div className="grid gap-3 md:grid-cols-3">
           <Field label="1. Course"><select className="input" value={courseId} onChange={(e) => { setCourseId(e.target.value); setPreview(null) }}>
             <option value="">Select course</option>{(courses.data || []).map((c) => <option key={c.id} value={c.id}>{c.name} ({c.lead_count} leads)</option>)}</select></Field>
@@ -69,9 +69,9 @@ export default function Assignment() {
           <Field label="Maximum leads to assign (optional)"><input className="input" value={maxLeads} onChange={(e) => setMaxLeads(e.target.value)} placeholder="e.g. 1000" /></Field>
         </div>
         <details className="rounded-lg border border-slate-200 p-3" open>
-          <summary className="cursor-pointer text-sm font-semibold">2. Student segment</summary>
+          <summary className="cursor-pointer text-sm font-semibold">2. Candidate segment</summary>
           <div className="mt-3"><StudentFilters f={f} setF={setF} courses={[]} employees={[]} /></div>
-          {!engagedOnly && <label className="mt-2 block text-sm"><input type="checkbox" checked={createMissing} onChange={(e) => setCreateMissing(e.target.checked)} /> Create course leads for matching students that don't have one yet</label>}
+          {!engagedOnly && <label className="mt-2 block text-sm"><input type="checkbox" checked={createMissing} onChange={(e) => setCreateMissing(e.target.checked)} /> Create course leads for matching candidates that don't have one yet</label>}
         </details>
         <div className="grid gap-3 md:grid-cols-2">
           <Field label="3. Employees"><MultiSelect options={active.map((e) => ({ value: e.id, label: `${e.full_name} (${e.assigned_leads_count})` }))} value={emps} onChange={(v) => { setEmps(v); setPreview(null) }} /></Field>

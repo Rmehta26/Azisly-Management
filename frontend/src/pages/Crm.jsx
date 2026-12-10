@@ -6,7 +6,7 @@ import { Badge, ErrorBox, Field, Modal, Notice, useAsync } from '../components/u
 import { LeadModal } from './Leads'
 import { EmailActivity } from '../components/EmailTracking'
 
-// Student details, mobile number and consent (opt-ins are recorded in the consent history).
+// Candidate details, mobile number and consent (opt-ins are recorded in the consent history).
 function ContactModal({ student, onClose, onSaved }) {
   const [v, setV] = useState({
     full_name: student.full_name || '', qualification: student.qualification_raw || (student.qualification !== 'Unknown' ? student.qualification : '') || '',
@@ -24,7 +24,7 @@ function ContactModal({ student, onClose, onSaved }) {
     } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
   return (
-    <Modal title={`Student details — ${student.full_name}`} onClose={onClose}>
+    <Modal title={`Candidate details — ${student.full_name}`} onClose={onClose}>
       <div className="space-y-3 text-sm">
         <ErrorBox error={err} />
         <Field label="Full name"><input className="input" value={v.full_name} onChange={(e) => setV({ ...v, full_name: e.target.value })} /></Field>
@@ -57,12 +57,12 @@ function Search() {
   ;(res.data?.items || []).forEach((l) => { (students[l.student_id] ||= { ...l, courses: [] }).courses.push(l) })
   return (
     <div className="space-y-4">
-      <h1 className="h1">CRM</h1>
+      <h1 className="h1">Candidate profiles</h1>
       <form className="card flex gap-2" onSubmit={(e) => { e.preventDefault(); setTerm(q) }}>
-        <input className="input" placeholder="Search student by name, email or phone" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input" placeholder="Search candidate by name, email or phone" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="btn">Search</button>
       </form>
-      {user.role === 'employee' && <p className="text-sm text-slate-500">You can open profiles of students whose leads are assigned to you.</p>}
+      {user.role === 'employee' && <p className="text-sm text-slate-500">You can open profiles of candidates whose leads are assigned to you.</p>}
       <ErrorBox error={res.error} />
       <div className="grid gap-3 md:grid-cols-2">
         {Object.values(students).map((s) => (
@@ -90,7 +90,7 @@ function EraseModal({ student, onClose, onDone }) {
           being honoured. <b>This cannot be undone.</b></Notice>
         <ErrorBox error={err} />
         <Field label="Reason (e.g. erasure request received on …)"><input className="input" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-        <Field label={`Type the student's name to confirm: ${student.full_name}`}><input className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
+        <Field label={`Type the candidate's name to confirm: ${student.full_name}`}><input className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
         <button className="btn-danger" disabled={!reason.trim() || confirm.trim() !== student.full_name.trim()} onClick={async () => {
           try { const r = await api(`/students/${student.id}/erase`, { method: 'POST', body: { reason, confirm_name: confirm } }); onDone(r) } catch (e) { setErr(e.message) }
         }}>Erase permanently</button>
@@ -101,7 +101,7 @@ function EraseModal({ student, onClose, onDone }) {
 
 const CONTACT_WAYS = ['Phone call', 'WhatsApp message', 'Walk-in', 'Email reply', 'Website / form', 'Referral', 'Social media', 'Other']
 
-// Students who reach us outside the Mergo email (call, WhatsApp, walk-in...) are assigned by hand.
+// Candidates who reach us outside the Mergo email (call, WhatsApp, walk-in...) are assigned by hand.
 function ManualAssignModal({ student, onClose, onDone }) {
   const courses = useAsync(() => api('/courses', { params: { include_inactive: false } }), [])
   const employees = useAsync(() => api('/employees'), [])
@@ -128,9 +128,9 @@ function ManualAssignModal({ student, onClose, onDone }) {
     } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
   return (
-    <Modal title="Assign a student who contacted us" onClose={onClose}>
+    <Modal title="Assign a candidate who contacted us" onClose={onClose}>
       <div className="space-y-3 text-sm">
-        <p className="text-slate-600">Use this when {student.full_name} reached us another way than the Mergo email. Leads from the email are assigned automatically when the student opens, clicks or replies.</p>
+        <p className="text-slate-600">Use this when {student.full_name} reached us another way than the Mergo email. Leads from the email are assigned automatically when the candidate opens, clicks or replies.</p>
         <ErrorBox error={err} />
         <Field label="Course"><select className="input" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
           <option value="">Select…</option>

@@ -202,8 +202,8 @@ def test_google_sheet_two_way_sync(client, admin, employees, sheets):
 
     rows = fake.rows(sid)  # sheet rewritten from the CRM, with the outcome per row
     by = {r[0]: r for r in rows[1:]}
-    assert by[c1][col["Lead Status"]] == "Interested" and by[c1][col["CRM check"]].startswith("Saved")
-    assert by[c2][col["CRM check"]].startswith("Not saved")
+    assert by[c1][col["Lead Status"]] == "Interested" and by[c1][col["Check"]].startswith("Saved")
+    assert by[c2][col["Check"]].startswith("Not saved")
     assert c3 not in by and fake.puts > puts_before
 
     # ---- nothing changed -> the sheet isn't read or rewritten (cheap check only), and never emptied mid-rewrite

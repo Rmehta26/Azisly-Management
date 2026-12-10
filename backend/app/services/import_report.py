@@ -24,7 +24,7 @@ RESULT_LABELS = {"created": "Created", "updated": "Updated", "skipped": "Skipped
 _RESULT_FILL = {"created": "DCFCE7", "updated": "DBEAFE", "skipped": "F1F5F9", "failed": "FEE2E2", None: "FEF3C7"}
 _CHECK_FILL = PatternFill("solid", fgColor="B45309")  # amber header = for the checker to fill in
 
-COLUMNS = ["Row in file", "Result", "Reason", "Student ID", "Name", "Email (saved)", "Email in file",
+COLUMNS = ["Row in file", "Result", "Reason", "Candidate ID", "Name", "Email (saved)", "Email in file",
            "Mobile (saved)", "Mobile in file", "Qualification (saved)", "Qualification in file", "Batch (saved)",
            "Batch in file", "College", "Location", "Issues", "Checked (Yes/No)", "Checker remarks"]
 WIDTHS = [10, 16, 46, 14, 26, 32, 32, 16, 16, 16, 24, 12, 22, 24, 18, 34, 16, 34]
@@ -75,9 +75,9 @@ def report_workbook(db: Session, job: ImportJob) -> bytes:
         dup_code = codes.get(r.duplicate_student_id) if r.duplicate_student_id else None
         if r.result == "created":
             sid = by_email.get(d.get("email")) if d.get("email") else by_mobile_name.get((d.get("mobile"), d.get("full_name")))
-            reason = "New student added"
+            reason = "New candidate added"
         elif r.result == "updated":
-            sid, reason = dup_code, f"Already in the CRM ({dup_code}): only its empty fields were filled from the file"
+            sid, reason = dup_code, f"Already in Azisly.ai ({dup_code}): only its empty fields were filled from the file"
         elif r.result == "failed":
             sid, reason = None, f"Could not be saved: {errors.get(r.row_number, 'unknown error')}"
         else:  # skipped, or not imported yet
@@ -85,7 +85,7 @@ def report_workbook(db: Session, job: ImportJob) -> bytes:
             if not d.get("full_name"):
                 reason = "No name in the file"
             elif r.duplicate_type == "existing":
-                reason = f"Already in the CRM ({dup_code}): not changed"
+                reason = f"Already in Azisly.ai ({dup_code}): not changed"
             elif r.duplicate_type == "in_file":
                 key = d.get("email") or d.get("mobile")
                 reason = f"Repeated in this file (same person as row {first_row.get(key, '?')})"
@@ -120,12 +120,12 @@ def report_workbook(db: Session, job: ImportJob) -> bytes:
         ("File", job.original_filename), ("Sheet", job.sheet_name or (job.available_sheets or ["(first)"])[0]),
         ("Data source label", _s(job.data_source)), ("Uploaded by", _s(getattr(who, "full_name", None) or getattr(who, "email", None))),
         ("Uploaded on (India time)", _fmt_dt(job.created_at)), ("Imported on (India time)", _fmt_dt(job.committed_at) or "Not imported yet"),
-        ("", ""), ("Rows in the file", len(rows)), ("Created (new students)", counts["created"]),
-        ("Updated (existing students, empty fields filled)", counts["updated"]), ("Skipped", counts["skipped"]),
+        ("", ""), ("Rows in the file", len(rows)), ("Created (new candidates)", counts["created"]),
+        ("Updated (existing candidates, empty fields filled)", counts["updated"]), ("Skipped", counts["skipped"]),
         ("Failed", counts["failed"]), ("Not imported yet", counts[None]), ("Emails corrected to @gmail.com", corrected),
         ("Flagged 'needs review'", review), ("", ""),
         ("How to check", "Open the Rows sheet. Filter the Result column; for each row fill in 'Checked (Yes/No)' and, "
-                         "if something is wrong, 'Checker remarks'. 'Saved' columns show what the CRM stored, "
+                         "if something is wrong, 'Checker remarks'. 'Saved' columns show what Azisly.ai stored, "
                          "'in file' columns what the file had."),
     ]
     for k, v in lines:

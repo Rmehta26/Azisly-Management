@@ -24,7 +24,7 @@ from .segmentation import student_query
 from .tenant_settings import effective_daily_email_limit, get_tenant_settings
 
 PLACEHOLDER_RE = re.compile(r"\{\{\s*(\w+)\s*\}\}")
-SUPPORTED_PLACEHOLDERS = ["student_name", "course_name", "passing_year", "college_name", "course_link",
+SUPPORTED_PLACEHOLDERS = ["student_name", "candidate_name", "course_name", "passing_year", "college_name", "course_link",
                           "job_title", "company_name", "application_link", "unsubscribe_link"]
 
 
@@ -63,7 +63,7 @@ def render(template: str | None, ctx: dict) -> str:
 
 def context_for(c: Campaign, st: Student, course: Course | None, job: Job | None) -> dict:
     return {
-        "student_name": st.full_name, "passing_year": st.passing_year or "", "college_name": st.college or "",
+        "student_name": st.full_name, "candidate_name": st.full_name, "passing_year": st.passing_year or "", "college_name": st.college or "",
         "course_name": course.name if course else "", "course_link": (course.application_link or "") if course else "",
         "job_title": job.title if job else "", "company_name": job.company_name if job else "",
         "application_link": (job.application_link or "") if job else "",
@@ -374,7 +374,7 @@ def _send_one(db: Session, c: Campaign, r: CampaignRecipient, course, job, today
 MERGO_COLUMNS = ["Email Address", "First Name", "Full Name", "Course", "Course Link", "College", "Batch",
                  "Qualification", "Assigned To", "Assigned To Email", "Lead ID", "Unsubscribe Link"]
 # Platform placeholder -> Mergo merge tag (used to convert the course's sample mail for pasting into Gmail)
-MERGO_TAGS = {"student_name": "{{Full Name}}", "first_name": "{{First Name}}", "course_name": "{{Course}}",
+MERGO_TAGS = {"student_name": "{{Full Name}}", "candidate_name": "{{Full Name}}", "first_name": "{{First Name}}", "course_name": "{{Course}}",
               "course_link": "{{Course Link}}", "college_name": "{{College}}", "passing_year": "{{Batch}}",
               "unsubscribe_link": "{{Unsubscribe Link}}"}
 

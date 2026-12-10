@@ -75,12 +75,12 @@ export default function Students() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="h1">Students</h1>
+        <h1 className="h1">Candidates</h1>
         <div className="flex flex-wrap gap-2">
-          <Link to="/imports" className="btn-secondary">Import students</Link>
+          <Link to="/imports" className="btn-secondary">Import candidates</Link>
           <button className="btn-secondary" onClick={async () => { const r = await api('/students/export', { method: 'POST', body: { filters: toSpec(applied) }, raw: true }); const b = await r.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'Azisly_Students.xlsx'; a.click() }}>Export to Excel</button>
           <button className="btn-secondary" onClick={() => setModal('duplicates')}>Duplicates</button>
-          <button className="btn-secondary" onClick={() => setModal('create')}>Add student</button>
+          <button className="btn-secondary" onClick={() => setModal('create')}>Add candidate</button>
         </div>
       </div>
       <div className="card space-y-3">
@@ -143,13 +143,13 @@ function CreateLeadsModal({ courses, selected, spec, total, onClose, onDone }) {
         <ErrorBox error={err} />
         <Field label="Azisly.ai course"><select className="input" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
           {courses.filter((c) => c.status === 'active').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-        <Field label="Students">
+        <Field label="Candidates">
           <select className="input" value={scope} onChange={(e) => setScope(e.target.value)}>
-            <option value="selected" disabled={!selected.length}>Selected students ({selected.length})</option>
-            <option value="all">All students matching filters ({total})</option>
+            <option value="selected" disabled={!selected.length}>Selected candidates ({selected.length})</option>
+            <option value="all">All candidates matching filters ({total})</option>
           </select>
         </Field>
-        <p className="text-xs text-slate-500">The student's academic qualification is not changed. Existing leads for the same course are skipped.</p>
+        <p className="text-xs text-slate-500">The candidate's academic qualification is not changed. Existing leads for the same course are skipped.</p>
         <button className="btn" onClick={submit} disabled={!courseId}>Create leads</button>
       </div>
     </Modal>
@@ -165,11 +165,11 @@ function BulkModal({ selected, onClose, onDone }) {
     if (['email_opt_in', 'whatsapp_opt_in', 'needs_review'].includes(field)) v = value === 'true'
     try {
       const r = await api('/students/bulk-update', { method: 'POST', body: { student_ids: selected, updates: { [field]: v } } })
-      onDone(`${r.updated} students updated.`)
+      onDone(`${r.updated} candidates updated.`)
     } catch (e) { setErr(e.message) }
   }
   return (
-    <Modal title={`Bulk update ${selected.length} students`} onClose={onClose}>
+    <Modal title={`Bulk update ${selected.length} candidates`} onClose={onClose}>
       <div className="space-y-3">
         <ErrorBox error={err} />
         <Field label="Field"><select className="input" value={field} onChange={(e) => setField(e.target.value)}>
@@ -188,7 +188,7 @@ function DuplicatesModal({ onClose }) {
   return (
     <Modal title="Possible duplicates (same mobile number)" onClose={onClose} wide>
       <ErrorBox error={error} />
-      {data?.groups?.length === 0 && <p className="text-sm text-slate-500">No duplicates found. Emails are unique per student by database constraint.</p>}
+      {data?.groups?.length === 0 && <p className="text-sm text-slate-500">No duplicates found. Emails are unique per candidate by database constraint.</p>}
       {data?.groups?.map((g) => (
         <div key={g.key} className="mb-3">
           <div className="text-sm font-semibold">{g.key} ({g.count})</div>
@@ -204,7 +204,7 @@ function CreateStudentModal({ onClose, onDone }) {
   const [err, setErr] = useState(null)
   const set = (k) => (e) => setS({ ...s, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
   return (
-    <Modal title="Add student" onClose={onClose}>
+    <Modal title="Add candidate" onClose={onClose}>
       <div className="grid gap-3 md:grid-cols-2">
         <div className="md:col-span-2"><ErrorBox error={err} /></div>
         {['full_name', 'email', 'mobile', 'qualification', 'college', 'passing_year', 'location'].map((k) => (
@@ -212,7 +212,7 @@ function CreateStudentModal({ onClose, onDone }) {
         ))}
         <label className="text-sm"><input type="checkbox" checked={s.email_opt_in} onChange={set('email_opt_in')} /> Email consent</label>
         <label className="text-sm"><input type="checkbox" checked={s.whatsapp_opt_in} onChange={set('whatsapp_opt_in')} /> WhatsApp opt-in</label>
-        <div className="md:col-span-2"><button className="btn" onClick={async () => { try { await api('/students', { method: 'POST', body: s }); onDone('Student added.') } catch (e) { setErr(e.message) } }}>Save</button></div>
+        <div className="md:col-span-2"><button className="btn" onClick={async () => { try { await api('/students', { method: 'POST', body: s }); onDone('Candidate added.') } catch (e) { setErr(e.message) } }}>Save</button></div>
       </div>
     </Modal>
   )

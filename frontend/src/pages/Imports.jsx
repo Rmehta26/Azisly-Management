@@ -27,8 +27,8 @@ export default function Imports() {
 
   return (
     <div className="space-y-4">
-      <Link to="/students" className="text-sm text-brand-600">← Students</Link>
-      <h1 className="h1">Import students</h1>
+      <Link to="/students" className="text-sm text-brand-600">← Candidates</Link>
+      <h1 className="h1">Import candidates</h1>
       <form onSubmit={upload} className="card grid gap-3 md:grid-cols-2 xl:grid-cols-4 xl:items-end">
         <Field label="File (.xlsx, .csv, .pdf — scanned PDFs use OCR)"><input name="file" type="file" accept=".xlsx,.csv,.pdf" className="input" /></Field>
         <Field label="Excel sheet (optional, e.g. Final Sheet)"><input name="sheet" className="input" placeholder="Blank = first sheet" /></Field>
@@ -184,12 +184,12 @@ function ImportJob({ id, onChange }) {
             <select className="input max-w-xs" value={issue} onChange={(e) => { setIssue(e.target.value); setPage(1) }}>
               <option value="">All rows</option>
               <option value="dup:any">Duplicates ({(s.duplicates_existing ?? 0) + (s.duplicates_in_file ?? 0)})</option>
-              <option value="dup:existing">Duplicates: already in the CRM ({s.duplicates_existing ?? 0})</option>
+              <option value="dup:existing">Duplicates: already in Azisly.ai ({s.duplicates_existing ?? 0})</option>
               <option value="dup:in_file">Duplicates: repeated in this file ({s.duplicates_in_file ?? 0})</option>
               {Object.entries(ISSUES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
           </div>
-          {job.status === 'committed' && <p className="mb-2 text-sm text-slate-600">This file is already imported, so its rows can't be changed here. To correct a student now, open them on the <a className="text-brand-700 underline" href="/students">Students</a> page.</p>}
+          {job.status === 'committed' && <p className="mb-2 text-sm text-slate-600">This file is already imported, so its rows can't be changed here. To correct a candidate now, open them on the <a className="text-brand-700 underline" href="/students">Candidates</a> page.</p>}
           {job.status === 'committing' && <p className="mb-2 text-sm text-slate-600">Importing… this page updates by itself.</p>}
           {err && <div className="mb-2"><ErrorBox error={err} /></div>}
           <div className="overflow-x-auto">

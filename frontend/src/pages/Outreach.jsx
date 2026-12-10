@@ -15,7 +15,7 @@ function TeamPicker({ emps, setEmps, activeEmps }) {
   )
 }
 
-// Link the Google Sheet Mergo sends from (read automatically) and choose who receives engaged students.
+// Link the Google Sheet Mergo sends from (read automatically) and choose who receives engaged candidates.
 function EngagementPanel({ o, activeEmps, onChange }) {
   const info = useAsync(() => api('/mergo/sync-info'), [])
   const [url, setUrl] = useState('')
@@ -40,7 +40,7 @@ function EngagementPanel({ o, activeEmps, onChange }) {
         <div className="label">Mergo Google Sheet</div>
         {(o.mergo_sheets || []).map((s) => (
           <div key={s.url} className="flex flex-wrap items-center gap-2 text-sm">
-            <a className="max-w-md truncate text-brand-600 underline" href={s.url} target="_blank" rel="noreferrer">{s.managed ? `Sheet made by the CRM – ${s.tab}` : s.url}</a>
+            <a className="max-w-md truncate text-brand-600 underline" href={s.url} target="_blank" rel="noreferrer">{s.managed ? `Sheet made by Azisly.ai – ${s.tab}` : s.url}</a>
             <span className="text-xs text-slate-500">{s.synced_at ? `last read ${fmtDate(s.synced_at)}` : 'not read yet'}{s.waiting ? ' · waiting for Mergo to send' : ''}</span>
             {s.counts && <span className="text-xs">{Object.entries(s.counts).map(([k, v]) => `${k.toLowerCase().replaceAll('_', ' ')} ${v}`).join(' · ')}</span>}
             {s.error && <span className="text-xs text-red-700">{s.error}</span>}
@@ -53,19 +53,19 @@ function EngagementPanel({ o, activeEmps, onChange }) {
           {(o.mergo_sheets || []).length > 0 && <button className="btn-secondary" disabled={busy} onClick={() => run(async () => said(await api(`/outreach/${o.id}/mergo-sync`, { method: 'POST' })))}>Read now</button>}
         </div>
         <p className="text-xs text-slate-500">
-          Read automatically every {info.data?.minutes || 10} minutes while the CRM is running (Mergo itself refreshes the Merge status about hourly).{' '}
-          {(o.mergo_sheets || []).some((s) => s.managed) && <>The sheet made by the CRM needs no sharing. </>}
-          Only for a sheet you link by hand below: {sa ? <>share it with <b>{sa}</b> as Viewer.</> : <>click Share → General access → <b>Anyone with the link</b> (Viewer) so the CRM can read it.</>}
+          Read automatically every {info.data?.minutes || 10} minutes while Azisly.ai is running (Mergo itself refreshes the Merge status about hourly).{' '}
+          {(o.mergo_sheets || []).some((s) => s.managed) && <>The sheet made by Azisly.ai needs no sharing. </>}
+          Only for a sheet you link by hand below: {sa ? <>share it with <b>{sa}</b> as Viewer.</> : <>click Share → General access → <b>Anyone with the link</b> (Viewer) so Azisly.ai can read it.</>}
         </p>
       </div>
       <div className="space-y-2">
-        <div className="label">Engaged students go in turn to</div>
+        <div className="label">Engaged candidates go in turn to</div>
         <TeamPicker emps={team} setEmps={setTeam} activeEmps={activeEmps} />
         <div className="flex flex-wrap gap-2">
           <button className="btn-secondary" disabled={busy || !team.length} onClick={() => run(async () => { await api(`/outreach/${o.id}/auto-assign`, { method: 'PUT', body: { employee_ids: team, active: true } }); setMsg('Team saved.'); onChange() })}>Save team</button>
-          {o.auto_assign?.active && <button className="btn-secondary" disabled={busy} onClick={() => run(async () => { await api(`/outreach/${o.id}/auto-assign`, { method: 'PUT', body: { employee_ids: team, active: false } }); setMsg('Paused: engaged students wait unassigned until you resume.'); onChange() })}>Pause</button>}
+          {o.auto_assign?.active && <button className="btn-secondary" disabled={busy} onClick={() => run(async () => { await api(`/outreach/${o.id}/auto-assign`, { method: 'PUT', body: { employee_ids: team, active: false } }); setMsg('Paused: engaged candidates wait unassigned until you resume.'); onChange() })}>Pause</button>}
         </div>
-        {!o.auto_assign?.active && <p className="text-xs text-amber-700">Paused or not set: engaged students stay unassigned.</p>}
+        {!o.auto_assign?.active && <p className="text-xs text-amber-700">Paused or not set: engaged candidates stay unassigned.</p>}
       </div>
       {msg && <Notice tone="green">{msg}</Notice>}
       <ErrorBox error={err} />
@@ -136,7 +136,7 @@ export default function Outreach() {
     <div className="space-y-4">
       <div>
         <h1 className="h1">Course Outreach</h1>
-        <p className="text-sm text-slate-500">Pick a course and a student group, then in one go: create the leads, prepare the Mergo mail file and send WhatsApp. Students who open, click or reply are then given to the sales team automatically.</p>
+        <p className="text-sm text-slate-500">Pick a course and a candidate group, then in one go: create the leads, prepare the Mergo mail file and send WhatsApp. Candidates who open, click or reply are then given to the sales team automatically.</p>
       </div>
 
       <Step n="1" title="Course you are promoting">
@@ -147,15 +147,15 @@ export default function Outreach() {
         {course && !course.application_link && <Notice tone="amber">{course.name} has no application link yet; set it in Course Management so {'{{course_link}}'} isn't blank.</Notice>}
       </Step>
 
-      <Step n="2" title="Students (e.g. B.Tech, batch 2022)">
+      <Step n="2" title="Candidates (e.g. B.Tech, batch 2022)">
         <StudentFilters f={f} setF={setF} courses={courses.data || []} employees={activeEmps} />
-        <button className="btn" onClick={() => { setSpec(toSpec(f)); setPage(1); setExcluded([]); setPreview(null); setResult(null) }}>Find students</button>
+        <button className="btn" onClick={() => { setSpec(toSpec(f)); setPage(1); setExcluded([]); setPreview(null); setResult(null) }}>Find candidates</button>
         {spec && (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="text-lg font-semibold">{selectedCount.toLocaleString()} of {total.toLocaleString()} students selected</span>
+              <span className="text-lg font-semibold">{selectedCount.toLocaleString()} of {total.toLocaleString()} candidates selected</span>
               {excluded.length > 0 && <button className="btn-secondary" onClick={() => setExcluded([])}>Select all {total.toLocaleString()} again</button>}
-              <span className="text-xs text-slate-500">All matching students are selected. Untick anyone to leave them out.</span>
+              <span className="text-xs text-slate-500">All matching candidates are selected. Untick anyone to leave them out.</span>
             </div>
             <ErrorBox error={list.error} />
             <div className="max-h-96 overflow-auto rounded-lg border">
@@ -177,19 +177,19 @@ export default function Outreach() {
         )}
       </Step>
 
-      <Step n="3" title="Who gets the leads when a student engages">
+      <Step n="3" title="Who gets the leads when a candidate engages">
         <TeamPicker emps={emps} setEmps={setEmps} activeEmps={activeEmps} />
         <Notice tone="blue">
-          Leads are <b>not</b> given out at launch. A lead goes to the next person in turn only when the student
-          <b> opens, clicks or replies</b> to the Mergo email. The CRM reads the Mergo sheet by itself every few minutes once you link it (below, under Past outreach).
-          Each person is emailed their new leads. A student who contacts us another way (phone, WhatsApp, walk-in) can be assigned by hand from their profile.
+          Leads are <b>not</b> given out at launch. A lead goes to the next person in turn only when the candidate
+          <b> opens, clicks or replies</b> to the Mergo email. Azisly.ai reads the Mergo sheet by itself every few minutes once you link it (below, under Past outreach).
+          Each person is emailed their new leads. A candidate who contacts us another way (phone, WhatsApp, walk-in) can be assigned by hand from their profile.
         </Notice>
       </Step>
 
       <Step n="4" title="Email">
         <div className="flex flex-wrap gap-4 text-sm">
-          <label><input type="radio" checked={delivery === 'platform'} onChange={() => setDelivery('platform')} /> <b>Send from the CRM (automatic)</b>: the CRM sends every email itself (up to the daily limit, the rest the next days), with the brochure link; opens, clicks and replies come in by themselves and engaged students are assigned</label>
-          <label><input type="radio" checked={delivery === 'mergo'} onChange={() => setDelivery('mergo')} /> Send with Mergo (manual: the CRM makes the Google Sheet + Gmail draft; you click Send in Mergo)</label>
+          <label><input type="radio" checked={delivery === 'platform'} onChange={() => setDelivery('platform')} /> <b>Send from Azisly.ai (automatic)</b>: Azisly.ai sends every email itself (up to the daily limit, the rest the next days), with the brochure link; opens, clicks and replies come in by themselves and engaged candidates are assigned</label>
+          <label><input type="radio" checked={delivery === 'mergo'} onChange={() => setDelivery('mergo')} /> Send with Mergo (manual: Azisly.ai makes the Google Sheet + Gmail draft; you click Send in Mergo)</label>
           <label><input type="radio" checked={delivery === 'none'} onChange={() => setDelivery('none')} /> No email</label>
         </div>
         {delivery !== 'none' && (
@@ -201,7 +201,7 @@ export default function Outreach() {
               ? <p className="text-sm text-emerald-700">{delivery === 'mergo' ? 'Brochure attached to the Gmail draft' : 'Brochure download link added to each email (a download counts as a click)'}: <b>{course.brochure_filename}</b></p>
               : <p className="text-sm text-amber-700">No brochure for {course.name} yet — upload one in Course Management to attach it.</p>)}
             <div className="flex flex-wrap gap-2">
-              <button className="btn-secondary" disabled={!courseId} onClick={() => run(async () => setTestMail(await api('/outreach/test-email', { method: 'POST', body: { course_id: Number(courseId), subject, body, filters: spec || {} } })))}>Preview with a real student</button>
+              <button className="btn-secondary" disabled={!courseId} onClick={() => run(async () => setTestMail(await api('/outreach/test-email', { method: 'POST', body: { course_id: Number(courseId), subject, body, filters: spec || {} } })))}>Preview with a real candidate</button>
               <button className="btn-secondary" disabled={!courseId} onClick={() => run(async () => setTestMail(await api('/outreach/test-email', { method: 'POST', body: { course_id: Number(courseId), subject, body, filters: spec || {}, send: true } })))}>Send me a test email</button>
             </div>
             {testMail && (
@@ -223,7 +223,7 @@ export default function Outreach() {
         )}
       </Step>
 
-      <Step n="5" title="WhatsApp (same students, if they have a number and gave consent)">
+      <Step n="5" title="WhatsApp (same candidates, if they have a number and gave consent)">
         <label className="text-sm"><input type="checkbox" checked={wa.enabled} onChange={(e) => setWa({ ...wa, enabled: e.target.checked })} /> Also send a WhatsApp message</label>
         {wa.enabled && (
           <div className="grid gap-3 md:grid-cols-2">
@@ -247,14 +247,14 @@ export default function Outreach() {
           <div className="space-y-3">
             {preview.warnings.length > 0 && <Notice tone="amber"><ul className="ml-4 list-disc">{preview.warnings.map((w) => <li key={w}>{w}</li>)}</ul></Notice>}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <Stat label="Students" value={preview.students.toLocaleString()} />
+              <Stat label="Candidates" value={preview.students.toLocaleString()} />
               <Stat label="New leads" value={preview.leads_new.toLocaleString()} hint={`${preview.leads_existing} already existed`} />
               <Stat label="Waiting for engagement" value={preview.assignable.toLocaleString()} hint={preview.already_owned ? `${preview.already_owned} already have an owner` : 'assigned when they open / click / reply'} />
               {preview.email && <Stat label={preview.email.delivery === 'mergo' ? 'Mergo recipients' : 'Emails'} value={preview.email.eligible.toLocaleString()} hint={preview.email.delivery === 'mergo' ? `${preview.email.mergo_files} file(s) of up to ${preview.email.mergo_batch_size}` : `${preview.email.days} day(s) at ${preview.email.daily_limit}/day`} />}
               {preview.whatsapp && <Stat label="WhatsApp" value={preview.whatsapp.eligible.toLocaleString()} hint={Object.entries(preview.whatsapp.excluded).map(([k, v]) => `${v} ${k.replaceAll('_', ' ')}`).join(', ')} />}
             </div>
             {preview.engaged_team && (
-              <p className="text-sm">Engaged students will go in turn to: <b>{preview.engaged_team.map((t) => t.employee_name).join(', ')}</b></p>
+              <p className="text-sm">Engaged candidates will go in turn to: <b>{preview.engaged_team.map((t) => t.employee_name).join(', ')}</b></p>
             )}
             {preview.distribution && (
               <table className="table max-w-xl"><thead><tr><th>Sales person</th><th>Notification to</th><th>New leads</th></tr></thead>
@@ -269,11 +269,11 @@ export default function Outreach() {
       <div className="card overflow-x-auto">
         <h2 className="h2 mb-2">Past outreach</h2>
         <table className="table">
-          <thead><tr><th>When</th><th>Name</th><th>Students</th><th>Assigned</th><th>Email</th><th>WhatsApp</th><th /></tr></thead>
+          <thead><tr><th>When</th><th>Name</th><th>Candidates</th><th>Assigned</th><th>Email</th><th>WhatsApp</th><th /></tr></thead>
           <tbody>{(history.data || []).map((o) => (
             <tr key={o.id} className={openId === o.id ? 'bg-brand-50' : ''}>
               <td className="whitespace-nowrap">{fmtDate(o.created_at)}</td><td>{o.name}</td><td>{o.student_count}</td>
-              <td>{o.engagement ? <span title="handed out after the student engaged / still waiting">{o.engagement.assigned} · <span className="text-slate-500">{o.engagement.waiting} waiting</span></span> : (o.summary?.assigned ?? '—')}</td>
+              <td>{o.engagement ? <span title="handed out after the candidate engaged / still waiting">{o.engagement.assigned} · <span className="text-slate-500">{o.engagement.waiting} waiting</span></span> : (o.summary?.assigned ?? '—')}</td>
               <td>{o.email_campaign ? Object.entries(o.email_campaign.stats).map(([k, v]) => `${k} ${v}`).join(', ') : '—'}</td>
               <td>{o.whatsapp_campaign ? Object.entries(o.whatsapp_campaign.stats).map(([k, v]) => `${k} ${v}`).join(', ') : '—'}</td>
               <td className="space-x-1 whitespace-nowrap">
@@ -303,7 +303,7 @@ function MergoButtons({ o }) {
   )
 }
 
-// One-click Mergo: the CRM made the Google Sheet (all recipients) + Gmail draft (message + brochure).
+// One-click Mergo: Azisly.ai made the Google Sheet (all recipients) + Gmail draft (message + brochure).
 function MergoSteps({ o, onChange }) {
   const g = o.summary?.mergo_google
   const [cur, setCur] = useState(o)
@@ -320,7 +320,7 @@ function MergoSteps({ o, onChange }) {
   return (
     <div className="space-y-2 text-sm">
       <div className="font-semibold">Send the email with Mergo</div>
-      {ec.mergo_test_only && <div className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-amber-800">Test mode: only your allowed test inboxes are in the Mergo sheet — no real student is in it.</div>}
+      {ec.mergo_test_only && <div className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-amber-800">Test mode: only your allowed test inboxes are in the Mergo sheet — no real candidate is in it.</div>}
       {ready ? (
         <>
           <p>Ready in <b>{mg.account}</b>: a Google Sheet with <b>{mg.recipients}</b> recipient(s) and a Gmail draft “{mg.draft_subject}”{mg.brochure ? <> with <b>{mg.brochure}</b> attached</> : ' (no brochure — add one in Course Management)'}.</p>
@@ -330,11 +330,11 @@ function MergoSteps({ o, onChange }) {
             <li>In the sheet: <b>Extensions → Mergo → Start mail merge</b>.</li>
             <li>Pick the draft “{mg.draft_subject}”, check the recipient column is <b>Email Address</b>, and click <b>Send</b>.</li>
           </ol>
-          <p className="text-xs text-slate-500">The CRM reads this sheet's Merge status by itself, so opens, clicks and replies update the leads and engaged students go to the sales team. Nothing else to link.</p>
+          <p className="text-xs text-slate-500">Azisly.ai reads this sheet's Merge status by itself, so opens, clicks and replies update the leads and engaged candidates go to the sales team. Nothing else to link.</p>
         </>
       ) : (
         <>
-          {(mg?.error || ec.google_problem) && <Notice tone="amber">The CRM couldn't prepare Mergo in Google by itself: {mg?.error || ec.google_problem}</Notice>}
+          {(mg?.error || ec.google_problem) && <Notice tone="amber">Azisly.ai couldn't prepare Mergo in Google by itself: {mg?.error || ec.google_problem}</Notice>}
           <p className="text-xs text-slate-500">Meanwhile, by hand: download the file <MergoButtons o={cur} />, open it with Google Sheets, create the Gmail draft, then Extensions → Mergo → send, and link the sheet under Past outreach → Mergo sheet &amp; team.</p>
         </>
       )}
@@ -356,7 +356,7 @@ function OutreachResult({ o }) {
     <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm">
       <div className="text-base font-semibold text-emerald-800">Launched: {o.name}</div>
       <div>{o.summary.leads_created} new leads created · {o.summary.assign_when === 'engaged'
-        ? <>leads go to <b>{(o.auto_assign_team || []).join(', ')}</b> as students open, click or reply</>
+        ? <>leads go to <b>{(o.auto_assign_team || []).join(', ')}</b> as candidates open, click or reply</>
         : <>{o.summary.assigned} assigned{o.summary.assignment_note ? ` (${o.summary.assignment_note})` : ''}</>}</div>
       {batch.data && (
         <div>Sales team notified: {batch.data.notifications.length ? batch.data.notifications.map((n) => `${n.employee_name} (${n.lead_count} ${n.course_name} leads, ${n.status === 'simulated' ? 'simulated' : n.status})`).join(' · ') : 'sending in the background…'}</div>

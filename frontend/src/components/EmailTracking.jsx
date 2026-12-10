@@ -1,4 +1,4 @@
-// Email Status Tracking UI: Gmail connection card (Settings), Email Activity on a student profile,
+// Email Status Tracking UI: Gmail connection card (Settings), Email Activity on a candidate profile,
 // and the Email Tracking + Daily Follow-up Queue section of the dashboard.
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -47,14 +47,14 @@ export function GmailCard() {
       <ErrorBox error={st.error || err} />
       {d && (
         <>
-          {!d.configured && <Notice tone="amber">Google OAuth is not set up yet (GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET). Follow <b>docs/GMAIL_SETUP.md</b>, then restart the CRM.</Notice>}
+          {!d.configured && <Notice tone="amber">Google OAuth is not set up yet (GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET). Follow <b>docs/GMAIL_SETUP.md</b>, then restart Azisly.ai.</Notice>}
           <div>Account: {d.connected ? <b className="text-emerald-700">{d.email}</b> : <span className="text-slate-500">not connected</span>}
             {d.status === 'error' && <span className="ml-2 text-red-700">needs reconnecting</span>}</div>
           <div>Sending through: <b>{d.sending_through_gmail ? 'Gmail API' : `${d.email_mode} (set EMAIL_MODE=gmail to send through Gmail)`}</b> · effective mode <b>{d.effective_email_mode}</b></div>
           <div>Reply &amp; bounce detection: {d.connected ? <>mailbox read every {d.sync_minutes} min{d.pubsub_pull ? ' + instantly via Pub/Sub' : d.pubsub_topic ? ' + Pub/Sub push' : ''}; last read {d.last_sync_at ? fmtDate(d.last_sync_at) : 'not yet'}</> : '—'}</div>
           {d.last_error && <div className="text-xs text-red-700">{d.last_error}</div>}
           {d.missing_permissions?.length > 0 && <Notice tone="amber">Not allowed yet: <b>{d.missing_permissions.join(', ')}</b>. Click <b>Reconnect Gmail</b> (not "Check mailbox now"), sign in and tick every box on Google's page.</Notice>}
-          {!d.tracking_public && <Notice tone="amber">Open / click tracking address is <code>{d.tracking_base_url}</code>. Students' mail apps can't reach this computer, so opens won't be detected and links only work on this PC. Set TRACKING_BASE_URL to the CRM's public address before real use.</Notice>}
+          {!d.tracking_public && <Notice tone="amber">Open / click tracking address is <code>{d.tracking_base_url}</code>. Candidates' mail apps can't reach this computer, so opens won't be detected and links only work on this PC. Set TRACKING_BASE_URL to Azisly.ai's public address before real use.</Notice>}
           <div className="flex flex-wrap gap-2">
             {user.role === 'admin' && d.configured && <button className="btn" disabled={busy} onClick={() => run(async () => { window.location.href = (await api('/gmail/connect')).url })}>{d.connected ? 'Reconnect Gmail' : 'Connect Gmail'}</button>}
             {d.connected && <button className="btn-secondary" disabled={busy} onClick={() => run(async () => { const r = await api('/gmail/sync', { method: 'POST' }); setMsg(r.sync.error ? null : `Mailbox read: ${r.sync.messages} new message(s), ${r.sync.replies} repl(ies), ${r.sync.bounces} bounce(s).`); if (r.sync.error) setErr(r.sync.error); st.reload() })}>Check mailbox now</button>}
@@ -77,7 +77,7 @@ export function GmailCard() {
   )
 }
 
-// ------------------------------------------------------------------ Student profile: Email Activity
+// ------------------------------------------------------------------ Candidate profile: Email Activity
 function SendEmailModal({ student, onClose, onSent }) {
   const [leadId, setLeadId] = useState(student.leads[0]?.id ? String(student.leads[0].id) : '')
   const [subject, setSubject] = useState('')
@@ -120,10 +120,10 @@ export function EmailActivity({ student, onChange }) {
           <h2 className="h2">Email activity</h2>
           <p className="text-xs text-slate-500">Opens are estimates (tracking image); SENT means Gmail accepted it, not that it was delivered.</p>
         </div>
-        <button className="btn" disabled={!canEmail} title={canEmail ? '' : 'No valid email, or the student opted out'} onClick={() => setSend(true)}>Send email</button>
+        <button className="btn" disabled={!canEmail} title={canEmail ? '' : 'No valid email, or the candidate opted out'} onClick={() => setSend(true)}>Send email</button>
       </div>
       {send && <SendEmailModal student={student} onClose={() => setSend(false)} onSent={(m) => { setSend(false); setSent(m); list.reload(); onChange?.() }} />}
-      {sent && <Notice tone={sent.send_status === 'failed' ? 'amber' : 'green'}>{sent.send_status === 'sent' ? 'Sent – Gmail accepted the email.' : sent.send_status === 'simulated' ? 'Test mode: kept in the Test Outbox, the student was not contacted.' : `Sending failed: ${sent.error}`}</Notice>}
+      {sent && <Notice tone={sent.send_status === 'failed' ? 'amber' : 'green'}>{sent.send_status === 'sent' ? 'Sent – Gmail accepted the email.' : sent.send_status === 'simulated' ? 'Test mode: kept in the Test Outbox, the candidate was not contacted.' : `Sending failed: ${sent.error}`}</Notice>}
       <ErrorBox error={list.error} />
       <div className="overflow-x-auto">
         <table className="table">
@@ -149,7 +149,7 @@ export function EmailActivity({ student, onChange }) {
             ])}
           </tbody>
         </table>
-        {list.data && !list.data.length && <p className="text-sm text-slate-500">No emails sent from the CRM yet.</p>}
+        {list.data && !list.data.length && <p className="text-sm text-slate-500">No emails sent yet.</p>}
       </div>
     </div>
   )
@@ -193,7 +193,7 @@ export function EmailTrackingSection() {
   const [applied, setApplied] = useState({ preset: 'today' })
   const [fu, setFu] = useState(null)
   const [lead, setLead] = useState(null)
-  // "My sales view" of an admin who also sells: only their own students
+  // "My sales view" of an admin who also sells: only their own candidates
   const params = { ...applied, course_id: applied.course_id || undefined, student_q: applied.student_q || undefined,
     employee_id: (salesView ? user.employee_id : applied.employee_id) || undefined, category: undefined }
   const sum = useAsync(() => api('/email-activity/summary', { params }), [JSON.stringify(applied), salesView])
@@ -206,7 +206,7 @@ export function EmailTrackingSection() {
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 className="h2">Email tracking</h2>
-          <p className="text-xs text-slate-500">Emails sent from the CRM, counted by when each event happened (India time). Opens are estimates.</p>
+          <p className="text-xs text-slate-500">Emails sent from Azisly.ai, counted by when each event happened (India time). Opens are estimates.</p>
         </div>
         <div className="flex flex-wrap gap-1">
           {PRESETS.map(([k, label]) => <button key={k} className={`rounded-lg border px-2.5 py-1 text-sm ${preset === k ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white'}`} onClick={() => { setPreset(k); if (k !== 'custom') setApplied({ ...f, preset: k }) }}>{label}</button>)}
@@ -217,7 +217,7 @@ export function EmailTrackingSection() {
           <Field label="To"><input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} /></Field></>}
         <Field label="Course"><select className="input" value={f.course_id} onChange={(e) => setF({ ...f, course_id: e.target.value })}><option value="">All</option>{(courses.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
         {!isEmp && <Field label="Sales employee"><select className="input" value={f.employee_id} onChange={(e) => setF({ ...f, employee_id: e.target.value })}><option value="">All</option>{(employees.data || []).map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}</select></Field>}
-        <Field label="Student"><input className="input w-44" placeholder="name or email" value={f.student_q} onChange={(e) => setF({ ...f, student_q: e.target.value })} /></Field>
+        <Field label="Candidate"><input className="input w-44" placeholder="name or email" value={f.student_q} onChange={(e) => setF({ ...f, student_q: e.target.value })} /></Field>
         <Field label="Email status"><select className="input" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}><option value="">All</option>{Object.entries(cats).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></Field>
         <button className="btn" disabled={preset === 'custom' && !from} onClick={() => apply()}>Apply</button>
       </div>
@@ -246,7 +246,7 @@ export function EmailTrackingSection() {
       <div className="overflow-x-auto">
         <h3 className="mb-1 font-semibold">Daily follow-up queue</h3>
         <table className="table">
-          <thead><tr><th>Student</th><th>Course</th><th>Owner</th><th>Email</th><th>Activity</th><th>What to do</th><th>Lead status</th><th /></tr></thead>
+          <thead><tr><th>Candidate</th><th>Course</th><th>Owner</th><th>Email</th><th>Activity</th><th>What to do</th><th>Lead status</th><th /></tr></thead>
           <tbody>{(q.data?.items || []).map((r) => (
             <tr key={r.student_id}>
               <td><Link className="font-medium text-brand-600" to={`/crm/${r.student_id}`}>{r.student_name}</Link><div className="text-xs text-slate-500">{r.email}</div></td>

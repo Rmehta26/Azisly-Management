@@ -70,7 +70,7 @@ function Candidates({ job, onClose }) {
     <Modal title={`${job.title} — ${job.company_name}`} onClose={onClose} wide>
       <div className="grid gap-4 md:grid-cols-2">
         <div>
-          <div className="mb-2 flex items-center justify-between"><h3 className="h2">Eligible students</h3>
+          <div className="mb-2 flex items-center justify-between"><h3 className="h2">Eligible candidates</h3>
             <button className="btn" disabled={!sel.length} onClick={async () => { await api(`/jobs/${job.id}/applications`, { method: 'POST', body: { student_ids: sel } }); setSel([]); apps.reload() }}>Shortlist {sel.length}</button></div>
           <div className="max-h-96 overflow-auto"><table className="table"><tbody>{(el.data?.items || []).map((s) => (
             <tr key={s.id}><td><input type="checkbox" disabled={shortlisted.has(s.id)} checked={sel.includes(s.id)} onChange={() => setSel((x) => (x.includes(s.id) ? x.filter((i) => i !== s.id) : [...x, s.id]))} /></td><td>{s.full_name}</td><td>{s.qualification}</td><td>{s.passing_year || '—'}</td></tr>))}</tbody></table></div>

@@ -49,7 +49,7 @@ export default function Leads() {
       <div className="card overflow-x-auto">
         <ErrorBox error={list.error} />
         <table className="table">
-          <thead><tr><th>Student</th><th>Email</th><th>Phone</th><th>Qualification</th><th>Batch</th><th>Azisly.ai course</th><th>Status</th>{!isEmp && <th>Owner</th>}<th>Assigned</th><th>Last contacted</th><th>Next follow-up</th></tr></thead>
+          <thead><tr><th>Candidate</th><th>Email</th><th>Phone</th><th>Qualification</th><th>Batch</th><th>Azisly.ai course</th><th>Status</th>{!isEmp && <th>Owner</th>}<th>Assigned</th><th>Last contacted</th><th>Next follow-up</th></tr></thead>
           <tbody>
             {(list.data?.items || []).map((l) => (
               <tr key={l.id} className="cursor-pointer hover:bg-slate-50" onClick={() => setOpen(l.id)}>
@@ -104,7 +104,7 @@ export function ExcelUpdateModal({ onClose, onApplied }) {
                 <div className="font-semibold">{preview.changes.length} change(s) to {preview.leads_changed} lead(s):</div>
                 <div className="max-h-72 overflow-auto rounded-lg border">
                   <table className="table">
-                    <thead><tr><th>Row</th><th>Student</th><th>Course</th><th>Field</th><th>From</th><th>To</th></tr></thead>
+                    <thead><tr><th>Row</th><th>Candidate</th><th>Course</th><th>Field</th><th>From</th><th>To</th></tr></thead>
                     <tbody>{preview.changes.map((c, i) => <tr key={i}><td>{c.row}</td><td>{c.student}</td><td>{c.course}</td><td>{c.field}</td><td className="text-slate-500">{c.old}</td><td className="font-medium">{c.new}</td></tr>)}</tbody>
                   </table>
                 </div>
@@ -142,7 +142,7 @@ export function LeadModal({ id, onClose }) {
           <div><span className="label">Lead</span>{l.lead_code}</div>
           <div><span className="label">Status</span><Badge value={l.status} /></div>
           <div><span className="label">Owner</span>{l.assigned_employee_name || 'Unassigned'}</div>
-          <div><span className="label">Student profile</span><Link className="text-brand-600" to={`/crm/${l.student_id}`}>Open student profile</Link></div>
+          <div><span className="label">Candidate profile</span><Link className="text-brand-600" to={`/crm/${l.student_id}`}>Open candidate profile</Link></div>
           <div><span className="label">Email</span>{l.email || '—'}</div><div><span className="label">Phone</span>{l.mobile || '—'}</div>
           <div><span className="label">Qualification</span>{l.qualification} · {l.passing_year || 'Unknown'}</div><div><span className="label">College</span>{l.college || '—'}</div>
         </div>
@@ -189,7 +189,7 @@ export function LeadModal({ id, onClose }) {
             <button className="btn" onClick={() => run(async () => {
               const r = await api(`/leads/${id}/send`, { method: 'POST', body: { ...msg, whatsapp_params: msg.whatsapp_params ? msg.whatsapp_params.split(',').map((s) => s.trim()) : [] } })
               if (r.status === 'failed') throw new Error(r.error)
-              setInfo(r.simulated ? 'Not sent to the student (test mode) — recorded in the history as simulated.' : 'Accepted by the provider.')
+              setInfo(r.simulated ? 'Not sent to the candidate (test mode) — recorded in the history as simulated.' : 'Accepted by the provider.')
             }, null)}>Send</button>
           </div>
         </div>

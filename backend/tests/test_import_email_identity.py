@@ -69,13 +69,13 @@ def test_import_report_for_checker(client, admin):
     wb = load_workbook(io.BytesIO(res.content))
     assert wb.sheetnames == ["Summary", "Rows"]
     summary = {row[0].value: row[1].value for row in wb["Summary"].iter_rows()}
-    assert summary["Created (new students)"] == 2 and summary["Skipped"] == 2
+    assert summary["Created (new candidates)"] == 2 and summary["Skipped"] == 2
     assert summary["Emails corrected to @gmail.com"] == 1
     ws = wb["Rows"]
     head = [c.value for c in ws[1]]
     rows = {r[0]: dict(zip(head, r)) for r in ws.iter_rows(min_row=2, values_only=True)}
     new = rows[2]
-    assert new["Result"] == "Created" and new["Student ID"].startswith("STU-")
+    assert new["Result"] == "Created" and new["Candidate ID"].startswith("STU-")
     assert new["Email (saved)"] == "report.new@gmail.com" and new["Email in file"] == "report.new@gnail.com"
     assert "Email corrected" in new["Issues"]
     assert rows[4]["Result"] == "Skipped" and "same person as row 3" in rows[4]["Reason"]

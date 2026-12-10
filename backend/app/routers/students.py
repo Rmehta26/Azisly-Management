@@ -86,7 +86,7 @@ def _export(db: Session, user: User, spec: dict) -> Response:
     rows = db.scalars(student_query(user.tenant_id, spec).options(
         selectinload(Student.leads).selectinload(CourseLead.course),
         selectinload(Student.leads).selectinload(CourseLead.assigned_employee)).order_by(Student.id)).all()
-    cols = ["Student ID", "Full Name", "Email", "Mobile", "Academic Qualification", "Qualification (raw)",
+    cols = ["Candidate ID", "Full Name", "Email", "Mobile", "Academic Qualification", "Qualification (raw)",
             "Passing Batch", "College", "Location", "Skills", "Data Source", "Azisly.ai Course Interests",
             "Lead Statuses", "Assigned Employees", "Email Opt-in", "WhatsApp Opt-in", "Date Added"]
     data = [[s.student_code, s.full_name, s.email or "", s.mobile or "", s.qualification, s.qualification_raw or "",
@@ -97,9 +97,9 @@ def _export(db: Session, user: User, spec: dict) -> Response:
              s.created_at.strftime("%Y-%m-%d") if s.created_at else ""] for s in rows]
     audit(db, user, "students.export", details={"count": len(rows), "filters": spec})
     db.commit()
-    return Response(table_workbook("Students", cols, data),
+    return Response(table_workbook("Candidates", cols, data),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": 'attachment; filename="Azisly_Students.xlsx"'})
+                    headers={"Content-Disposition": 'attachment; filename="Azisly_Candidates.xlsx"'})
 
 
 @router.get("/export")
@@ -214,7 +214,7 @@ def create_student(body: StudentIn, request: Request, user: User = Depends(requi
         db.flush()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "A student with this email already exists")
+        raise HTTPException(409, "A candidate with this email already exists")
     for ch in ("email", "whatsapp"):
         db.add(ConsentRecord(tenant_id=user.tenant_id, student_id=st.id, channel=ch,
                              status="opt_in" if getattr(st, f"{ch}_opt_in") else "opt_out", source="admin",
@@ -240,7 +240,7 @@ def update_student(student_id: int, body: dict, request: Request, user: User = D
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Another student already uses this email")
+        raise HTTPException(409, "Another candidate already uses this email")
     return ser.student(st)
 
 
@@ -257,7 +257,7 @@ def erase(student_id: int, body: EraseIn, request: Request, user: User = Depends
     if not body.reason.strip():
         raise HTTPException(400, "A reason is required")
     if body.confirm_name.strip() != st.full_name.strip():
-        raise HTTPException(400, "Confirmation name does not match the student's name")
+        raise HTTPException(400, "Confirmation name does not match the candidate's name")
     try:
         report = erase_student(db, st, body.reason.strip(), user.id)
     except ValueError as e:

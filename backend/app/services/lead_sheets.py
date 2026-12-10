@@ -34,7 +34,7 @@ log = logging.getLogger("azisly.lead_sheets")
 SHEETS = "https://sheets.googleapis.com/v4/spreadsheets"
 DRIVE = "https://www.googleapis.com/drive/v3/files"
 TAB = "My Leads"
-COLUMNS = LEAD_COLUMNS + ["CRM check"]
+COLUMNS = LEAD_COLUMNS + ["Check"]
 _EPOCH = datetime(1899, 12, 30)  # spreadsheet day 0
 _ORANGE = {"red": 0.71, "green": 0.33, "blue": 0.04}
 _NAVY = {"red": 0.12, "green": 0.31, "blue": 0.47}
@@ -51,7 +51,7 @@ def connection(db: Session, tenant_id: int) -> GmailConnection:
         raise SheetsNotReady("Connect the company Google account first (Settings -> Integrations -> Gmail).")
     if not gmail.has_scope(conn, gmail.DRIVE_SCOPE):
         raise SheetsNotReady("The connected Google account hasn't allowed Google Sheets yet: click 'Connect Gmail' "
-                             "again and allow access (the CRM can only see the sheets it creates).")
+                             "again and allow access (Azisly.ai can only see the sheets it creates).")
     return conn
 
 
@@ -81,7 +81,7 @@ def create_sheet(db: Session, emp: Employee, conn: GmailConnection) -> LeadSheet
     if existing:
         return existing
     res = _call(db, conn, "POST", SHEETS, json={
-        "properties": {"title": f"Azisly.ai CRM - {emp.full_name} - My Leads", "locale": "en_GB",  # day-month dates; Google rejects en_IN
+        "properties": {"title": f"Azisly.ai - {emp.full_name} - My Leads", "locale": "en_GB",  # day-month dates; Google rejects en_IN
                        "timeZone": "Asia/Kolkata"},
         "sheets": [{"properties": {"title": TAB, "gridProperties": {"frozenRowCount": 1, "frozenColumnCount": 3}}},
                    {"properties": {"title": "How to update"}}]})
@@ -102,11 +102,11 @@ def create_sheet(db: Session, emp: Employee, conn: GmailConnection) -> LeadSheet
         elif not locked and block is not None:
             requests.append({"addProtectedRange": {"protectedRange": {
                 "range": _rng(gid, block, i, 0), "warningOnly": True,
-                "description": "Filled by the CRM - edit only the orange columns"}}})
+                "description": "Filled by Azisly.ai - edit only the orange columns"}}})
             block = None
     requests.append({"addProtectedRange": {"protectedRange": {
         "range": {"sheetId": gid, "startRowIndex": 0, "endRowIndex": 1}, "warningOnly": True,
-        "description": "Column titles - the CRM needs them unchanged"}}})
+        "description": "Column titles - Azisly.ai needs them unchanged"}}})
     _call(db, conn, "POST", f"{SHEETS}/{sid}:batchUpdate", json={"requests": requests})
     _call(db, conn, "PUT", f"{SHEETS}/{sid}/values/{quote('How to update')}!A1",
           params={"valueInputOption": "RAW"}, json={"values": HOW_TO})
@@ -142,7 +142,7 @@ def push(db: Session, sheet: LeadSheet, emp: Employee, conn: GmailConnection, fo
     shown = {r[0] for r in rows}  # forget notes about leads no longer in this sheet (reassigned / not theirs)
     if set(sheet.row_messages or {}) - shown:
         sheet.row_messages = {k: v for k, v in sheet.row_messages.items() if k in shown}
-    digest = hashlib.sha256(json.dumps(rows, default=str).encode()).hexdigest()
+    digest = hashlib.sha256(json.dumps([COLUMNS] + rows, default=str).encode()).hexdigest()
     if digest == sheet.data_hash and not force:
         return False
     sid, gid, n = sheet.spreadsheet_id, sheet.sheet_gid, len(rows)

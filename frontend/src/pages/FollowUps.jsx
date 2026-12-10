@@ -23,7 +23,7 @@ export default function FollowUps() {
       <div className="card overflow-x-auto">
         <ErrorBox error={list.error} />
         <table className="table">
-          <thead><tr><th>Due</th><th>Student</th><th>Contact</th><th>Lead status</th><th>Source</th><th>Notes</th><th>Status</th><th /></tr></thead>
+          <thead><tr><th>Due</th><th>Candidate</th><th>Contact</th><th>Lead status</th><th>Source</th><th>Notes</th><th>Status</th><th /></tr></thead>
           <tbody>
             {(list.data || []).map((f) => (
               <tr key={f.id}>
@@ -81,7 +81,7 @@ function Rules({ onRun }) {
       const blob = await res.blob()
       const name = (res.headers.get('content-disposition') || '').match(/filename="?([^";]+)"?/)?.[1] || 'Mergo_followup.xlsx'
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click()
-      setMsg(`${r.name}: ${n} students exported for Mergo. Open the file as a Google Sheet and send with Mergo; they won't be exported again until the wait period passes (max ${r.max_follow_ups}).`)
+      setMsg(`${r.name}: ${n} candidates exported for Mergo. Open the file as a Google Sheet and send with Mergo; they won't be exported again until the wait period passes (max ${r.max_follow_ups}).`)
       onRun()
     } catch (e) { setErr(e.message) }
   }
@@ -92,7 +92,7 @@ function Rules({ onRun }) {
         <h2 className="h2">Automated follow-up rules</h2>
         <button className="btn-secondary" onClick={() => setEdit({ name: '', trigger: 'opened_no_response', wait_days: 3, max_follow_ups: 1, action: 'mergo_export', email_subject: '', email_body: '', whatsapp_template: '', whatsapp_language: 'en', whatsapp_params: '', course_id: '', is_active: true })}>Add rule</button>
       </div>
-      <p className="text-xs text-slate-500">Driven by the Mergo sheets you import (Integrations → Mergo). Only students who opened, clicked or replied qualify; unsubscribed students never do. Rules that export for Mergo need you to download the file; the others also run automatically every hour.</p>
+      <p className="text-xs text-slate-500">Driven by the Mergo sheets you import (Integrations → Mergo). Only candidates who opened, clicked or replied qualify; unsubscribed candidates never do. Rules that export for Mergo need you to download the file; the others also run automatically every hour.</p>
       {msg && <Notice tone="green">{msg}</Notice>}
       <ErrorBox error={!edit ? err : null} />
       <div className="overflow-x-auto">
@@ -111,7 +111,7 @@ function Rules({ onRun }) {
       </div>
       {eligible && (
         <Modal title={`Who qualifies for “${eligible.rule.name}” (${eligible.count})`} onClose={() => setEligible(null)} wide>
-          <table className="table"><thead><tr><th>Student</th><th>Email</th><th>Mobile</th><th>Lead status</th><th>Event at</th><th>Follow-ups so far</th></tr></thead>
+          <table className="table"><thead><tr><th>Candidate</th><th>Email</th><th>Mobile</th><th>Lead status</th><th>Event at</th><th>Follow-ups so far</th></tr></thead>
             <tbody>{eligible.items.map((i) => <tr key={i.lead_id}><td>{i.student_name}</td><td>{i.email}</td><td>{i.mobile}</td><td>{STATUS_LABELS[i.status]}</td><td>{fmtDate(i.trigger_event_at)}</td><td>{i.follow_ups_so_far}</td></tr>)}</tbody></table>
         </Modal>
       )}
@@ -123,7 +123,7 @@ function Rules({ onRun }) {
             <Field label="Who gets it"><select className="input" value={edit.trigger} onChange={(e) => setEdit({ ...edit, trigger: e.target.value })}>{Object.entries(TRIGGERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
             <Field label="Course"><select className="input" value={edit.course_id} onChange={(e) => setEdit({ ...edit, course_id: e.target.value })}><option value="">All courses</option>{(courses.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
             <Field label="Wait after the event (days)"><input className="input" type="number" value={edit.wait_days} onChange={(e) => setEdit({ ...edit, wait_days: e.target.value })} /></Field>
-            <Field label="Maximum follow-ups per student"><input className="input" type="number" value={edit.max_follow_ups} onChange={(e) => setEdit({ ...edit, max_follow_ups: e.target.value })} /></Field>
+            <Field label="Maximum follow-ups per candidate"><input className="input" type="number" value={edit.max_follow_ups} onChange={(e) => setEdit({ ...edit, max_follow_ups: e.target.value })} /></Field>
             <Field label="What to do"><select className="input" value={edit.action} onChange={(e) => setEdit({ ...edit, action: e.target.value })}>{Object.entries(ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
             <label className="text-sm"><input type="checkbox" checked={edit.is_active} onChange={(e) => setEdit({ ...edit, is_active: e.target.checked })} /> Active</label>
             {edit.action === 'send_email' && <>
@@ -137,7 +137,7 @@ function Rules({ onRun }) {
               ) : <Field label="Template name"><input className="input" value={edit.whatsapp_template || ''} onChange={(e) => setEdit({ ...edit, whatsapp_template: e.target.value })} /></Field>}
               <Field label="Parameters (comma separated)"><input className="input" value={edit.whatsapp_params || ''} onChange={(e) => setEdit({ ...edit, whatsapp_params: e.target.value })} placeholder="{{student_name}}, {{course_name}}" /></Field>
             </>}
-            {edit.action === 'mergo_export' && <p className="text-xs text-slate-500 md:col-span-2">You'll download a Mergo-ready file of the qualifying students from this page, open it as a Google Sheet and send with Mergo. Each student is exported at most "Maximum follow-ups" times.</p>}
+            {edit.action === 'mergo_export' && <p className="text-xs text-slate-500 md:col-span-2">You'll download a Mergo-ready file of the qualifying candidates from this page, open it as a Google Sheet and send with Mergo. Each candidate is exported at most "Maximum follow-ups" times.</p>}
             <button className="btn" onClick={save}>Save</button>
           </div>
         </Modal>

@@ -175,7 +175,7 @@ def build_plan(db: Session, tenant_id: int, eligible: list[int], req: dict, rr_s
                 per_student.setdefault(lead_student[lid], set()).add(e)
         for sid, emps in per_student.items():
             if len(emps) > 1 or (sid in owner and owner[sid] not in emps):
-                raise AssignmentError("A student can be handled by only one salesperson. Student "
+                raise AssignmentError("A candidate can be handled by only one salesperson. Candidate "
                                       f"{sid} already belongs to another employee or is split between two.")
         return plan_distribution(eligible, req["employee_ids"], "manual", manual=req.get("manual")), 0
     sticky = [l for l in eligible if lead_student.get(l) in owner]

@@ -18,7 +18,7 @@ export default function Outbox() {
         <Notice tone="violet">
           <b>Test mode is on.</b> Every email the platform would send is listed here.
           {sending.email_mode === 'test_allowlist'
-            ? <> Only these test inboxes really receive mail: <b>{sending.allowed_test_recipients.join(', ')}</b>. Everyone else (real students, other staff) is never contacted.</>
+            ? <> Only these test inboxes really receive mail: <b>{sending.allowed_test_recipients.join(', ')}</b>. Everyone else (real candidates, other staff) is never contacted.</>
             : <> Nothing leaves this computer. Real sending to your test inboxes starts once the mail account password is set in the server config.</>}
         </Notice>
       )}

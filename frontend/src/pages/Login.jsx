@@ -17,7 +17,7 @@ export default function Login() {
     <div className="flex min-h-screen items-center justify-center bg-brand-900 px-4">
       <form onSubmit={submit} className="card w-full max-w-sm space-y-3">
         <div>
-          <h1 className="h1">Azisly.ai CRM</h1>
+          <h1 className="h1">Azisly.ai</h1>
           <p className="text-sm text-slate-500">Sales, course marketing & lead distribution</p>
         </div>
         <ErrorBox error={error} />

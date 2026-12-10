@@ -26,7 +26,7 @@ export default function Campaigns({ channel }) {
         </div>
       </div>
       {mode === 'simulation' && <Notice tone="violet">{channel === 'email' ? 'Email' : 'WhatsApp'} is in <b>simulation mode</b>: messages are recorded but not delivered. Configure credentials to go live.</Notice>}
-      {channel === 'whatsapp' && <Notice>Only students with WhatsApp opt-in receive messages, using Meta-approved templates. Webhook: <code>/api/webhooks/whatsapp</code>. Replies of STOP opt the student out.</Notice>}
+      {channel === 'whatsapp' && <Notice>Only candidates with WhatsApp opt-in receive messages, using Meta-approved templates. Webhook: <code>/api/webhooks/whatsapp</code>. Replies of STOP opt the candidate out.</Notice>}
       {msg && <Notice tone="green">{msg}</Notice>}
       {quota.data && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -158,13 +158,13 @@ function CampaignModal({ id, onClose }) {
               <thead><tr><th><input type="checkbox" onChange={(e) => setSelected(e.target.checked ? prev.sample.map((s) => s.id) : null)} /></th><th>Name</th><th>Email</th><th>Mobile</th><th>Qualification</th><th>Batch</th></tr></thead>
               <tbody>{prev.sample.map((s) => <tr key={s.id}><td><input type="checkbox" checked={!!selected?.includes(s.id)} onChange={() => setSelected((x) => { const cur = x || []; return cur.includes(s.id) ? cur.filter((i) => i !== s.id) : [...cur, s.id] })} /></td><td>{s.full_name}</td><td>{s.email}</td><td>{s.mobile}</td><td>{s.qualification}</td><td>{s.passing_year}</td></tr>)}</tbody>
             </table>
-            <p className="text-xs text-slate-500">Showing first {prev.sample.length}. Leave all unchecked to send to every eligible student.</p>
+            <p className="text-xs text-slate-500">Showing first {prev.sample.length}. Leave all unchecked to send to every eligible candidate.</p>
           </div>
         )}
         {recips && (
           <div className="max-h-80 overflow-auto">
             <table className="table">
-              <thead><tr><th>Student</th><th>Email</th><th>Status</th><th>Reason / error</th><th>Send date</th></tr></thead>
+              <thead><tr><th>Candidate</th><th>Email</th><th>Status</th><th>Reason / error</th><th>Send date</th></tr></thead>
               <tbody>{recips.map((r) => <tr key={r.id}><td>{r.student_name}</td><td>{r.email}</td><td><Badge value={r.status} /></td><td>{r.skip_reason || r.error || ''}</td><td>{r.send_date || ''}</td></tr>)}</tbody>
             </table>
           </div>

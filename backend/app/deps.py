@@ -28,7 +28,7 @@ def get_student_or_404(db: Session, user: User, student_id: int) -> Student:
                                                        CourseLead.assigned_employee_id == (user.employee_id or -1))))
     st = db.scalar(q)
     if not st:
-        raise HTTPException(404, "Student not found")
+        raise HTTPException(404, "Candidate not found")
     return st
 
 

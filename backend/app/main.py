@@ -41,7 +41,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     version="1.0.0",
-    description="Azisly.ai Sales, Course Marketing, Student CRM & Lead Distribution Platform API. "
+    description="Azisly.ai Sales, Course Marketing, Candidate & Lead Distribution Platform API. "
                 "Interactive docs at /docs, OpenAPI schema at /openapi.json.",
     lifespan=lifespan,
 )

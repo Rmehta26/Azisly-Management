@@ -186,7 +186,7 @@ def test_email_status_tracking(client, admin, employees, google):
     e1 = next(x for x in hist if x["tracking_id"] == tid)
     assert e1["open_count"] == 1 and e1["click_count"] == 1 and e1["reply_count"] == 1
     assert [e["type"] for e in e1["events"]] == ["sent", "opened", "clicked", "responded"]
-    assert e1["category"] == "replied" and e1["action"] == "Contact the student"
+    assert e1["category"] == "replied" and e1["action"] == "Contact the candidate"
     with SessionLocal() as db:
         assert db.get(CourseLead, lead1_id).status == "responded"  # engagement only - never "interested"
 

@@ -32,7 +32,7 @@ SYNONYMS: dict[str, list[str]] = {
     "first_name": ["first name", "firstname", "given name", "fname"],
     "last_name": ["last name", "lastname", "surname", "family name", "lname"],
     "email": ["email", "e-mail", "email id", "email address", "mail", "mail id", "emailid",
-              "e mail", "personal email", "student email"],
+              "e mail", "personal email", "student email", "candidate email"],
     "mobile": ["mobile", "phone", "mobile number", "phone number", "contact", "contact number",
                "contact no", "mobile no", "phone no", "whatsapp", "whatsapp number", "cell", "telephone"],
     "qualification": ["qualification", "degree", "course", "education", "highest qualification",
@@ -174,7 +174,7 @@ def read_pdf(path: Path) -> pd.DataFrame:
         return pd.DataFrame(rows, columns=[h or f"column_{i+1}" for i, h in enumerate(header)])
     if not has_text:
         return read_pdf_ocr(path)
-    raise ValueError("No tables found in PDF. Provide a PDF with a tabular student list.")
+    raise ValueError("No tables found in PDF. Provide a PDF with a tabular candidate list.")
 
 
 def read_pdf_ocr(path: Path) -> pd.DataFrame:
@@ -420,7 +420,7 @@ def correct_row(db: Session, row: ImportRow, updates: dict, action: str | None) 
         if action not in ("create", "update", "skip"):
             raise ValueError("action must be create, update or skip")
         if action == "update" and not row.duplicate_student_id:
-            raise ValueError("update is only possible for rows that match an existing student")
+            raise ValueError("update is only possible for rows that match an existing candidate")
         row.action = action
     return row
 
@@ -455,7 +455,7 @@ def commit_import(db: Session, job: ImportJob, user_id: int | None, chunk: int =
                     with db.begin_nested():
                         st = db.get(Student, r.duplicate_student_id)
                         if not st or st.tenant_id != job.tenant_id:
-                            raise ValueError("matched student not found")
+                            raise ValueError("matched candidate not found")
                         for f in _STUDENT_FIELDS:  # fill only empty/unknown fields; never overwrite data
                             cur = getattr(st, f)
                             if d.get(f) is not None and (cur is None or cur == "Unknown"):

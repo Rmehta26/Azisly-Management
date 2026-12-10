@@ -38,7 +38,7 @@ def _engaged_only(db: Session, user: User, body: AssignIn) -> None:
         return
     other = [s for s in (body.statuses or []) if s not in ENGAGED_STATUSES]
     if other:
-        raise HTTPException(400, "Only students who opened, clicked or replied can be assigned "
+        raise HTTPException(400, "Only candidates who opened, clicked or replied can be assigned "
                                  f"(not: {', '.join(other)}). Moving one specific lead is done under Reassign.")
     body.statuses = list(body.statuses or ENGAGED_STATUSES)
     body.create_missing_leads = False  # brand-new leads haven't engaged yet

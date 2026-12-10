@@ -214,7 +214,7 @@ def apply_events(db: Session, tenant_id: int, events: list[dict], source: str) -
                 # Responded -> stop generic (rule-based) follow-ups
                 n = db.execute(update(FollowUp).where(FollowUp.lead_id == lead.id, FollowUp.status == "pending",
                                                       FollowUp.source == "rule")
-                               .values(status="cancelled", notes="Cancelled: student responded")
+                               .values(status="cancelled", notes="Cancelled: candidate responded")
                                .execution_options(synchronize_session=False)).rowcount
                 stats["follow_ups_cancelled"] += n
     db.commit()

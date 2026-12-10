@@ -137,9 +137,9 @@ def preview(db: Session, tenant_id: int, req: dict) -> dict:
                 ok += 1
         out["whatsapp"] = {"eligible": ok, "excluded": reasons, "daily_limit": int(settings["whatsapp_daily_limit"])}
         if reasons.get("no_whatsapp_opt_in"):
-            out["warnings"].append(f"{reasons['no_whatsapp_opt_in']} students have a phone number but no recorded "
+            out["warnings"].append(f"{reasons['no_whatsapp_opt_in']} candidates have a phone number but no recorded "
                                    "WhatsApp opt-in, so they will not get WhatsApp (Meta policy). Record consent in "
-                                   "the Student Database (bulk update) if it was collected.")
+                                   "the Candidates page (bulk update) if it was collected.")
     if not course.application_link:
         out["warnings"].append(f"{course.name} has no application link yet (Course Management).")
     return out
@@ -155,7 +155,7 @@ def launch(db: Session, tenant_id: int, user_id: int, req: dict) -> Outreach:
         raise OutreachError("Platform email needs a subject and body")
     student_ids = list(db.scalars(student_query(tenant_id, spec).with_only_columns(Student.id)).all())
     if not student_ids:
-        raise OutreachError("No students match the selection")
+        raise OutreachError("No candidates match the selection")
 
     created = create_leads_for_students(db, tenant_id, course.id, student_ids, source="outreach")
     o = Outreach(tenant_id=tenant_id, name=req.get("name") or f"{course.name} outreach", course_id=course.id,
@@ -218,7 +218,7 @@ def test_email_preview(db: Session, tenant_id: int, course_id: int, subject: str
     course = _course(db, tenant_id, course_id)
     st = db.scalars(student_query(tenant_id, filters or {}).limit(1)).first()
     if st is None:
-        st = Student(id=0, tenant_id=tenant_id, full_name="Sample Student", college="Sample College", passing_year=2024)
+        st = Student(id=0, tenant_id=tenant_id, full_name="Sample Candidate", college="Sample College", passing_year=2024)
     c = Campaign(tenant_id=tenant_id, name="test", channel="email", course_id=course.id)
     ctx = context_for(c, st, course, None)
     return {"to_student": st.full_name, "subject": render(subject, ctx), "body": render(body, ctx)}
