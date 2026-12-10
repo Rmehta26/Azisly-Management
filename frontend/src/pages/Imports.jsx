@@ -95,7 +95,8 @@ function ImportJob({ id, onChange }) {
   }, [id])
   useEffect(() => {
     if (!job || job.status === 'uploaded') return
-    api(`/imports/${id}/rows`, { params: { issue: issue || undefined, page, page_size: 25 } }).then(setRows).catch((e) => setErr(e.message))
+    const dup = issue.startsWith('dup:') ? issue.slice(4) : undefined
+    api(`/imports/${id}/rows`, { params: { issue: (!dup && issue) || undefined, duplicate: dup, page, page_size: 25 } }).then(setRows).catch((e) => setErr(e.message))
   }, [id, job, issue, page])
 
   if (!job) return <div className="card text-slate-500">Loading import…</div>
@@ -182,7 +183,14 @@ function ImportJob({ id, onChange }) {
             <span className="text-sm font-semibold">Preview rows</span>
             <select className="input max-w-xs" value={issue} onChange={(e) => { setIssue(e.target.value); setPage(1) }}>
               <option value="">All rows</option>
-              {Object.entries(ISSUES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              <optgroup label="Duplicates">
+                <option value="dup:existing">Already in the CRM ({s.duplicates_existing ?? 0})</option>
+                <option value="dup:in_file">Repeated in this file ({s.duplicates_in_file ?? 0})</option>
+                <option value="dup:none">New students only (not duplicates)</option>
+              </optgroup>
+              <optgroup label="Problems">
+                {Object.entries(ISSUES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </optgroup>
             </select>
           </div>
           {job.status === 'committed' && <p className="mb-2 text-sm text-slate-600">This file is already imported, so its rows can't be changed here. To correct a student now, open them on the <a className="text-brand-700 underline" href="/students">Students</a> page.</p>}
@@ -190,7 +198,7 @@ function ImportJob({ id, onChange }) {
           {err && <div className="mb-2"><ErrorBox error={err} /></div>}
           <div className="overflow-x-auto">
             <table className="table">
-              <thead><tr><th>Row</th><th>Name</th><th>Email</th><th>Mobile</th><th>Qualification</th><th>Batch</th><th>College</th><th>Issues</th><th>Duplicate</th><th>Action</th></tr></thead>
+              <thead><tr><th>Row</th><th>Name</th><th>Email</th><th>Mobile</th><th>Qualification</th><th>Batch</th><th>Duplicate</th><th>Action</th></tr></thead>
               <tbody>
                 {rows.items.map((r) => <PreviewRow key={r.id} r={r} editable={job.status === 'previewed'} onFix={fix} />)}
               </tbody>
@@ -216,15 +224,14 @@ function PreviewRow({ r, editable, onFix }) {
     if (ok) setOpen(false) // on failure the row stays open with what was typed
   }
   return (
-    <tr className={r.issues.some((i) => i !== 'email_corrected') ? 'bg-amber-50/50' : ''}>
+    <tr className={r.issues.some((i) => i !== 'email_corrected') ? 'bg-amber-50/50' : ''}
+      title={r.issues.length ? r.issues.map((i) => ISSUES[i] || i).join(', ') : undefined}>
       <td>{r.row_number}</td>
       <td>{d.full_name || <span className="text-red-600">missing</span>}</td>
       <td>{edit ? <input className="input min-w-[11rem]" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} /> : <span className={d.email_valid ? '' : 'text-red-600'}>{d.email || '—'}</span>}</td>
       <td>{edit ? <input className="input min-w-[11rem]" value={v.mobile} onChange={(e) => setV({ ...v, mobile: e.target.value })} /> : <span className={d.mobile_valid ? '' : 'text-red-600'}>{d.mobile || '—'}</span>}</td>
       <td>{edit ? <input className="input min-w-[11rem]" value={v.qualification} onChange={(e) => setV({ ...v, qualification: e.target.value })} /> : <>{d.qualification}<div className="text-xs text-slate-400">{d.qualification_raw}</div></>}</td>
       <td>{edit ? <input className="input min-w-[11rem]" value={v.passing_year} onChange={(e) => setV({ ...v, passing_year: e.target.value })} /> : <>{d.passing_year || 'Unknown'}<div className="text-xs text-slate-400">{d.passing_year_raw}</div></>}</td>
-      <td>{d.college || '—'}</td>
-      <td>{r.issues.map((i) => <span key={i} title={i === 'email_corrected' ? `In the file: ${Object.values(r.raw || {}).find((x) => typeof x === 'string' && x.includes('@')) || ''}` : undefined} className={`badge mr-1 ${i === 'email_corrected' ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800'}`}>{ISSUES[i] || i}</span>)}</td>
       <td>{r.duplicate_type ? <span className="badge">{r.duplicate_type === 'existing' ? `Existing #${r.duplicate_student_id}` : 'In file'}</span> : ''}</td>
       <td className="whitespace-nowrap">
         {editable ? (

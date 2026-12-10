@@ -38,6 +38,11 @@ def test_email_decides_duplicates(client, admin):
     assert rows["Same Phone Original"]["duplicate_type"] == "existing"
     assert rows["No Email Person"]["duplicate_type"] == "existing"
     assert rows["In File Two"]["duplicate_type"] is None and rows["In File Two"]["action"] == "create"
+    # the "Preview rows" duplicate filter
+    names = lambda dup: sorted(x["data"]["full_name"] for x in client.get(  # noqa: E731
+        f"/api/imports/{job['id']}/rows", headers=admin, params={"duplicate": dup}).json()["items"])
+    assert names("existing") == ["No Email Person", "Same Phone Original"]
+    assert names("none") == ["In File One", "In File Two", "Same Phone Sibling"]
 
     client.post(f"/api/imports/{job['id']}/commit", headers=admin)
     job = wait_import(client, admin, job["id"], "committed")

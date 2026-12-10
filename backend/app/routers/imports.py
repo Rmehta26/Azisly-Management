@@ -77,7 +77,9 @@ def rows(job_id: int, issue: str | None = None, duplicate: str | None = None, ac
          page: int = 1, page_size: int = 50, user: User = Depends(require_manager), db: Session = Depends(get_db)):
     job = get_owned(db, ImportJob, job_id, user)
     q = select(ImportRow).where(ImportRow.import_job_id == job.id)
-    if duplicate:
+    if duplicate == "none":  # new students only
+        q = q.where(ImportRow.duplicate_type.is_(None))
+    elif duplicate:
         q = q.where(ImportRow.duplicate_type == duplicate)
     if action:
         q = q.where(ImportRow.action == action)
