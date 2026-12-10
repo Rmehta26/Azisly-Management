@@ -22,7 +22,8 @@ export function toSpec(f) {
   return { op: f.op || 'and', conditions: c }
 }
 
-export function StudentFilters({ f, setF, courses = [], employees = [] }) {
+// leadFilters=false hides course interest, lead status and assigned employee (the Candidates page)
+export function StudentFilters({ f, setF, courses = [], employees = [], leadFilters = true }) {
   const set = (k) => (v) => setF({ ...f, [k]: v })
   return (
     <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
@@ -37,15 +38,17 @@ export function StudentFilters({ f, setF, courses = [], employees = [] }) {
           <input className="input" placeholder="To" value={f.year_to} onChange={(e) => set('year_to')(e.target.value)} />
         </div>
       </Field>
-      <Field label="Azisly.ai course interest">
-        <MultiSelect options={[...courses.map((c) => ({ value: String(c.id), label: c.name })), { value: 'multiple', label: 'Multiple courses' }, { value: 'not_assigned', label: 'Not assigned' }]}
-          value={f.course_interest} onChange={set('course_interest')} />
-      </Field>
-      <Field label="Lead status"><MultiSelect options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))} value={f.lead_status} onChange={set('lead_status')} /></Field>
-      <Field label="Assigned employee">
-        <MultiSelect options={[...employees.map((e) => ({ value: String(e.id), label: e.full_name })), { value: 'unassigned', label: 'Unassigned' }]}
-          value={f.assigned_employee} onChange={set('assigned_employee')} />
-      </Field>
+      {leadFilters && <>
+        <Field label="Azisly.ai course interest">
+          <MultiSelect options={[...courses.map((c) => ({ value: String(c.id), label: c.name })), { value: 'multiple', label: 'Multiple courses' }, { value: 'not_assigned', label: 'Not assigned' }]}
+            value={f.course_interest} onChange={set('course_interest')} />
+        </Field>
+        <Field label="Lead status"><MultiSelect options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))} value={f.lead_status} onChange={set('lead_status')} /></Field>
+        <Field label="Assigned employee">
+          <MultiSelect options={[...employees.map((e) => ({ value: String(e.id), label: e.full_name })), { value: 'unassigned', label: 'Unassigned' }]}
+            value={f.assigned_employee} onChange={set('assigned_employee')} />
+        </Field>
+      </>}
       <Field label="Email available">
         <select className="input" value={f.has_email} onChange={(e) => set('has_email')(e.target.value)}><option value="">Any</option><option value="yes">Yes</option><option value="no">No</option></select>
       </Field>
@@ -84,7 +87,7 @@ export default function Students() {
         </div>
       </div>
       <div className="card space-y-3">
-        <StudentFilters f={f} setF={setF} courses={courses.data || []} employees={employees.data || []} />
+        <StudentFilters f={f} setF={setF} courses={courses.data || []} employees={employees.data || []} leadFilters={false} />
         <div className="flex gap-2">
           <button className="btn" onClick={() => { setApplied(f); setPage(1); setSelected([]) }}>Apply filters</button>
           <button className="btn-secondary" onClick={() => { setF(EMPTY); setApplied(EMPTY); setPage(1) }}>Reset</button>
