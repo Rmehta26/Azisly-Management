@@ -58,9 +58,11 @@ export function StudentFilters({ f, setF, courses = [], employees = [], leadFilt
       <Field label="Phone available">
         <select className="input" value={f.has_phone} onChange={(e) => set('has_phone')(e.target.value)}><option value="">Any</option><option value="yes">Yes</option><option value="no">No</option></select>
       </Field>
-      <Field label="Combine filters with">
-        <select className="input" value={f.op || 'and'} onChange={(e) => set('op')(e.target.value)}><option value="and">AND (all must match)</option><option value="or">OR (any matches)</option></select>
-      </Field>
+      {textFilters && ( // not on the Candidates page: there filters always combine with AND
+        <Field label="Combine filters with">
+          <select className="input" value={f.op || 'and'} onChange={(e) => set('op')(e.target.value)}><option value="and">AND (all must match)</option><option value="or">OR (any matches)</option></select>
+        </Field>
+      )}
     </div>
   )
 }
