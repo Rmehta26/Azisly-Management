@@ -4,7 +4,8 @@ import { api, fmtDate } from '../api'
 import { Badge, ErrorBox, Field, Notice, Pager, Stat, useAsync } from '../components/ui'
 
 const ISSUES = { invalid_email: 'Invalid email', invalid_mobile: 'Invalid number', missing_qualification: 'Missing qualification',
-  missing_batch: 'Missing batch', ambiguous_batch: 'Ambiguous batch', missing_name: 'Missing name', no_contact: 'No contact' }
+  missing_batch: 'Missing batch', ambiguous_batch: 'Ambiguous batch', missing_name: 'Missing name', no_contact: 'No contact',
+  email_corrected: 'Email corrected to @gmail.com' }
 
 export default function Imports() {
   const jobs = useAsync(() => api('/imports'), [])
@@ -205,7 +206,7 @@ function PreviewRow({ r, editable, onFix }) {
     if (ok) setOpen(false) // on failure the row stays open with what was typed
   }
   return (
-    <tr className={r.issues.length ? 'bg-amber-50/50' : ''}>
+    <tr className={r.issues.some((i) => i !== 'email_corrected') ? 'bg-amber-50/50' : ''}>
       <td>{r.row_number}</td>
       <td>{d.full_name || <span className="text-red-600">missing</span>}</td>
       <td>{edit ? <input className="input min-w-[11rem]" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} /> : <span className={d.email_valid ? '' : 'text-red-600'}>{d.email || '—'}</span>}</td>
@@ -213,7 +214,7 @@ function PreviewRow({ r, editable, onFix }) {
       <td>{edit ? <input className="input min-w-[11rem]" value={v.qualification} onChange={(e) => setV({ ...v, qualification: e.target.value })} /> : <>{d.qualification}<div className="text-xs text-slate-400">{d.qualification_raw}</div></>}</td>
       <td>{edit ? <input className="input min-w-[11rem]" value={v.passing_year} onChange={(e) => setV({ ...v, passing_year: e.target.value })} /> : <>{d.passing_year || 'Unknown'}<div className="text-xs text-slate-400">{d.passing_year_raw}</div></>}</td>
       <td>{d.college || '—'}</td>
-      <td>{r.issues.map((i) => <span key={i} className="badge mr-1 bg-amber-100 text-amber-800">{ISSUES[i] || i}</span>)}</td>
+      <td>{r.issues.map((i) => <span key={i} title={i === 'email_corrected' ? `In the file: ${Object.values(r.raw || {}).find((x) => typeof x === 'string' && x.includes('@')) || ''}` : undefined} className={`badge mr-1 ${i === 'email_corrected' ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800'}`}>{ISSUES[i] || i}</span>)}</td>
       <td>{r.duplicate_type ? <span className="badge">{r.duplicate_type === 'existing' ? `Existing #${r.duplicate_student_id}` : 'In file'}</span> : ''}</td>
       <td className="whitespace-nowrap">
         {editable ? (

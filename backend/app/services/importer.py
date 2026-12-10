@@ -227,6 +227,9 @@ def normalize_row(raw: dict, mapping: dict[str, str | None], data_source: str | 
     mobile, mobile_ok = normalize_phone(vals.get("mobile"))
     if email and not email_ok:
         issues.append("invalid_email")
+    raw_email = (clean_str(vals.get("email")) or "").strip().lower().rstrip(".")
+    if email and email_ok and raw_email and raw_email.split("@")[-1] != email.split("@")[-1]:
+        issues.append("email_corrected")  # e.g. @gnail.com -> @gmail.com (information only, not a problem)
     if mobile and not mobile_ok:
         issues.append("invalid_mobile")
     if not email and not mobile:

@@ -76,3 +76,32 @@ def test_distribution_methods():
         plan_distribution(leads, [1, 2], "bulk")
     with pytest.raises(AssignmentError):
         plan_distribution([1, 2, 3], [1, 2], "manual", manual={1: [1, 2], 2: [2]})
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("hridaychawla.pott@gnail.com", "hridaychawla.pott@gmail.com"),
+    ("someone@gmial.com", "someone@gmail.com"),
+    ("someone@gamil.com", "someone@gmail.com"),
+    ("someone@gmail.co", "someone@gmail.com"),
+    ("someone@gmail.con", "someone@gmail.com"),
+    ("someone@gmail.cm", "someone@gmail.com"),
+    ("someone@gmail.comm", "someone@gmail.com"),
+    ("someone@gmailcom", "someone@gmail.com"),
+    ("someone@gmai.com", "someone@gmail.com"),
+    ("someone@gmaill.com", "someone@gmail.com"),
+    ("Some.One@GMAIL.COM.", "some.one@gmail.com"),
+    # real other domains are never changed
+    ("someone@mail.com", "someone@mail.com"),
+    ("someone@email.com", "someone@email.com"),
+    ("someone@ymail.com", "someone@ymail.com"),
+    ("someone@gmx.com", "someone@gmx.com"),
+    ("someone@googlemail.com", "someone@googlemail.com"),
+    ("someone@bmu.edu.in", "someone@bmu.edu.in"),
+    ("someone@azisly.ai", "someone@azisly.ai"),
+    ("someone@outlook.com", "someone@outlook.com"),
+    ("someone@yahoo.co.in", "someone@yahoo.co.in"),
+])
+def test_gmail_typos_corrected(raw, expected):
+    from app.services.normalize import normalize_email
+    email, ok = normalize_email(raw)
+    assert email == expected and ok

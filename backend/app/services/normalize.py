@@ -120,14 +120,51 @@ def extract_passing_year(value, min_year: int = 1990, max_year: int = 2040) -> i
     return None
 
 
+GMAIL = "gmail.com"
+# Real email domains that look like a Gmail typo but are NOT one: never changed.
+_NOT_GMAIL = {"gmail.com", "googlemail.com", "mail.com", "email.com", "ymail.com", "gmx.com", "gmx.net", "gmx.de",
+              "hmail.com", "fmail.com", "zmail.com", "gamil.org"}
+
+
+def _distance(a: str, b: str) -> int:
+    """Edit distance counting a swap of two neighbouring letters as one change (gmial -> gmail = 1)."""
+    d = [[0] * (len(b) + 1) for _ in range(len(a) + 1)]
+    for i in range(len(a) + 1):
+        d[i][0] = i
+    for j in range(len(b) + 1):
+        d[0][j] = j
+    for i in range(1, len(a) + 1):
+        for j in range(1, len(b) + 1):
+            cost = a[i - 1] != b[j - 1]
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[len(a)][len(b)]
+
+
+def fix_gmail_domain(domain: str) -> str:
+    """'gnail.com', 'gmial.com', 'gmail.co', 'gmail.con', 'gmailcom', 'gmail' ... -> 'gmail.com'.
+    Only near-misses of gmail.com that start with 'g' (how these typos happen), never a real other domain."""
+    d = domain.strip(".")
+    if d in _NOT_GMAIL or not d.startswith("g"):
+        return domain if d != GMAIL else GMAIL
+    if d in ("gmail", "gmai", "gmal", "gmial", "gamil") or _distance(d, GMAIL) <= 2:
+        return GMAIL
+    return domain
+
+
 def normalize_email(value) -> tuple[str | None, bool]:
-    """Returns (normalized_email, is_valid). Missing -> (None, True)."""
+    """Returns (normalized_email, is_valid). Missing -> (None, True). Misspelt Gmail addresses are corrected."""
     s = clean_str(value)
     if s is None:
         return None, True
     s = s.strip().strip("<>").lower().replace(" ", "")
     if s.startswith("mailto:"):
         s = s[7:]
+    s = s.rstrip(".")
+    if s.count("@") == 1:
+        local, domain = s.split("@")
+        s = f"{local}@{fix_gmail_domain(domain)}"
     return s, bool(EMAIL_RE.match(s))
 
 
