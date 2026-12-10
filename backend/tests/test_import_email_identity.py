@@ -43,6 +43,7 @@ def test_email_decides_duplicates(client, admin):
         f"/api/imports/{job['id']}/rows", headers=admin, params={"duplicate": dup}).json()["items"])
     assert names("existing") == ["No Email Person", "Same Phone Original"]
     assert names("none") == ["In File One", "In File Two", "Same Phone Sibling"]
+    assert names("any") == ["No Email Person", "Same Phone Original"]
 
     client.post(f"/api/imports/{job['id']}/commit", headers=admin)
     job = wait_import(client, admin, job["id"], "committed")

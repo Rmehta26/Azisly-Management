@@ -79,6 +79,8 @@ def rows(job_id: int, issue: str | None = None, duplicate: str | None = None, ac
     q = select(ImportRow).where(ImportRow.import_job_id == job.id)
     if duplicate == "none":  # new students only
         q = q.where(ImportRow.duplicate_type.is_(None))
+    elif duplicate == "any":  # every duplicate: already in the CRM or repeated in the file
+        q = q.where(ImportRow.duplicate_type.is_not(None))
     elif duplicate:
         q = q.where(ImportRow.duplicate_type == duplicate)
     if action:

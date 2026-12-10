@@ -183,14 +183,10 @@ function ImportJob({ id, onChange }) {
             <span className="text-sm font-semibold">Preview rows</span>
             <select className="input max-w-xs" value={issue} onChange={(e) => { setIssue(e.target.value); setPage(1) }}>
               <option value="">All rows</option>
-              <optgroup label="Duplicates">
-                <option value="dup:existing">Already in the CRM ({s.duplicates_existing ?? 0})</option>
-                <option value="dup:in_file">Repeated in this file ({s.duplicates_in_file ?? 0})</option>
-                <option value="dup:none">New students only (not duplicates)</option>
-              </optgroup>
-              <optgroup label="Problems">
-                {Object.entries(ISSUES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </optgroup>
+              <option value="dup:any">Duplicates ({(s.duplicates_existing ?? 0) + (s.duplicates_in_file ?? 0)})</option>
+              <option value="dup:existing">Duplicates: already in the CRM ({s.duplicates_existing ?? 0})</option>
+              <option value="dup:in_file">Duplicates: repeated in this file ({s.duplicates_in_file ?? 0})</option>
+              {Object.entries(ISSUES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
           </div>
           {job.status === 'committed' && <p className="mb-2 text-sm text-slate-600">This file is already imported, so its rows can't be changed here. To correct a student now, open them on the <a className="text-brand-700 underline" href="/students">Students</a> page.</p>}
