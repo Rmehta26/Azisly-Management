@@ -91,9 +91,11 @@ function ImportJob({ id, onChange }) {
   if (!job) return <div className="card text-slate-500">Loading import…</div>
   const s = job.stats || {}
   const fix = async (row, updates, action) => {
+    setErr(null)
     try { await api(`/imports/${id}/rows/${row.id}`, { method: 'PATCH', body: { updates, action } }); await load() } catch (e) { setErr(e.message) }
   }
   const commit = async () => {
+    setErr(null)
     try { await api(`/imports/${id}/commit`, { method: 'POST' }); const poll = async () => { const j = await load(); if (j.status === 'committing') setTimeout(poll, 1500); else onChange?.() }; poll() } catch (e) { setErr(e.message) }
   }
   const remap = async () => {
@@ -108,7 +110,7 @@ function ImportJob({ id, onChange }) {
         </div>
         {job.status === 'previewed' && <button className="btn" onClick={commit}>Confirm import ({s.to_create} new, {s.to_update} updates)</button>}
       </div>
-      <ErrorBox error={err || job.error} />
+      <ErrorBox error={rows ? job.error : (err || job.error)} />
       {job.status === 'committed' && <Notice tone="green">Imported: {s.committed_created} created, {s.committed_updated} updated, {s.committed_skipped} skipped, {s.committed_failed} failed.</Notice>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
         <Stat label="Total records" value={s.total_records} />
@@ -147,6 +149,9 @@ function ImportJob({ id, onChange }) {
               {Object.entries(ISSUES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
           </div>
+          {job.status === 'committed' && <p className="mb-2 text-sm text-slate-600">This file is already imported, so its rows can't be changed here. To correct a student now, open them on the <a className="text-brand-700 underline" href="/students">Students</a> page.</p>}
+          {job.status === 'committing' && <p className="mb-2 text-sm text-slate-600">Importing… this page updates by itself.</p>}
+          {err && <div className="mb-2"><ErrorBox error={err} /></div>}
           <div className="overflow-x-auto">
             <table className="table">
               <thead><tr><th>Row</th><th>Name</th><th>Email</th><th>Mobile</th><th>Qualification</th><th>Batch</th><th>College</th><th>Issues</th><th>Duplicate</th><th>Action</th></tr></thead>

@@ -142,6 +142,7 @@ def commit(job_id: int, request: Request, user: User = Depends(require_manager),
     if job.status != "previewed":
         raise HTTPException(400, f"Import must be previewed before commit (status: {job.status})")
     audit(db, user, "import.commit", "import_job", job.id, request=request)
+    job.status = "committing"  # at once: the page keeps waiting, and the rows can't be edited while importing
     db.commit()
     commit_import_task.delay(job.id, user.id)
     db.refresh(job)

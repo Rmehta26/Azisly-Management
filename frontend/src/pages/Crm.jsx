@@ -6,20 +6,33 @@ import { Badge, ErrorBox, Field, Modal, Notice, useAsync } from '../components/u
 import { LeadModal } from './Leads'
 import { EmailActivity } from '../components/EmailTracking'
 
-// Mobile number and consent (opt-ins are recorded in the consent history).
+// Student details, mobile number and consent (opt-ins are recorded in the consent history).
 function ContactModal({ student, onClose, onSaved }) {
-  const [v, setV] = useState({ mobile: student.mobile || '', email_opt_in: student.email_opt_in, whatsapp_opt_in: student.whatsapp_opt_in })
+  const [v, setV] = useState({
+    full_name: student.full_name || '', qualification: student.qualification_raw || (student.qualification !== 'Unknown' ? student.qualification : '') || '',
+    passing_year: student.passing_year_raw || student.passing_year || '', college: student.college || '',
+    mobile: student.mobile || '', email_opt_in: student.email_opt_in, whatsapp_opt_in: student.whatsapp_opt_in,
+  })
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
+  const t = (x) => String(x ?? '').trim() || null
   const save = async () => {
     setErr(null); setBusy(true)
-    try { await api(`/students/${student.id}`, { method: 'PATCH', body: { ...v, mobile: v.mobile.trim() || null } }); onSaved() }
-    catch (e) { setErr(e.message) } finally { setBusy(false) }
+    try {
+      await api(`/students/${student.id}`, { method: 'PATCH', body: { ...v, full_name: t(v.full_name) || student.full_name, qualification: t(v.qualification), passing_year: t(v.passing_year), college: t(v.college), mobile: t(v.mobile) } })
+      onSaved()
+    } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
   return (
-    <Modal title={`Contact details — ${student.full_name}`} onClose={onClose}>
+    <Modal title={`Student details — ${student.full_name}`} onClose={onClose}>
       <div className="space-y-3 text-sm">
         <ErrorBox error={err} />
+        <Field label="Full name"><input className="input" value={v.full_name} onChange={(e) => setV({ ...v, full_name: e.target.value })} /></Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Qualification"><input className="input" value={v.qualification} placeholder="e.g. B.Tech, MBA" onChange={(e) => setV({ ...v, qualification: e.target.value })} /></Field>
+          <Field label="Batch (passing year)"><input className="input" value={v.passing_year} placeholder="e.g. 2025" onChange={(e) => setV({ ...v, passing_year: e.target.value })} /></Field>
+        </div>
+        <Field label="College"><input className="input" value={v.college} onChange={(e) => setV({ ...v, college: e.target.value })} /></Field>
         <Field label="Mobile / WhatsApp number"><input className="input" value={v.mobile} placeholder="e.g. 9876543210" onChange={(e) => setV({ ...v, mobile: e.target.value })} /></Field>
         <label className="block"><input type="checkbox" checked={v.whatsapp_opt_in} onChange={(e) => setV({ ...v, whatsapp_opt_in: e.target.checked })} /> Agreed to receive WhatsApp messages</label>
         <label className="block"><input type="checkbox" checked={v.email_opt_in} onChange={(e) => setV({ ...v, email_opt_in: e.target.checked })} /> Agreed to receive emails</label>
@@ -155,7 +168,7 @@ function Profile({ id }) {
           <div><h1 className="h1">{s.full_name}</h1><div className="text-sm text-slate-500">{s.student_code} · added {fmtDate(s.created_at)} · source {s.data_source || '—'}</div></div>
           <div className="flex flex-wrap items-center gap-1">
             {s.erased_at && <span className="badge bg-red-100 text-red-700">Personal data erased {fmtDate(s.erased_at)}</span>}
-            {user.role !== 'employee' && !s.erased_at && <button className="btn-secondary" onClick={() => setEditContact(true)}>Edit contact</button>}
+            {user.role !== 'employee' && !s.erased_at && <button className="btn-secondary" onClick={() => setEditContact(true)}>Edit details</button>}
             {user.role === 'admin' && !s.erased_at && <button className="btn-secondary text-red-700" onClick={() => setErase(true)}>Erase personal data</button>}
             <span className={`badge ${s.email_opt_in ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}`}>Email {s.email_opt_in ? 'opted in' : 'opted out'}</span>
             <span className={`badge ${s.whatsapp_opt_in ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200'}`}>WhatsApp {s.whatsapp_opt_in ? 'opted in' : 'no opt-in'}</span>
