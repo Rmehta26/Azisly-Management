@@ -174,6 +174,23 @@ def report(job_id: int, user: User = Depends(require_manager), db: Session = Dep
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
+@router.get("/{job_id}/excel")
+def as_excel(job_id: int, user: User = Depends(require_manager), db: Session = Depends(get_db)):
+    """The uploaded file (PDF, TXT, CSV, Excel) converted to Excel: its table exactly as read, all original columns."""
+    from fastapi.responses import Response
+    from ..services.excel_export import safe_filename, table_workbook
+    job = get_owned(db, ImportJob, job_id, user)
+    if job.status not in ("previewed", "committing", "committed"):
+        raise HTTPException(400, "The file hasn't been read yet (or couldn't be read)")
+    cols = [str(c) for c in (job.source_columns or [])]
+    rows = db.scalars(select(ImportRow).where(ImportRow.import_job_id == job.id).order_by(ImportRow.row_number)).all()
+    data = [["" if (r.raw or {}).get(c) is None else (r.raw or {}).get(c) for c in cols] for r in rows]
+    name = safe_filename(Path(job.original_filename).stem) + ".xlsx"
+    return Response(table_workbook(safe_filename(Path(job.original_filename).stem)[:31] or "Sheet1", cols, data),
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'},
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
 @router.get("/{job_id}/original")
 def original(job_id: int, user: User = Depends(require_manager), db: Session = Depends(get_db)):
     job = get_owned(db, ImportJob, job_id, user)

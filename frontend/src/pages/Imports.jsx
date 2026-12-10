@@ -44,6 +44,7 @@ export default function Imports() {
                 <td>{j.stats?.committed_created ?? '—'}</td><td>{j.stats?.duplicates ?? '—'}</td><td>{fmtDate(j.created_at)}</td>
                 <td className="whitespace-nowrap">
                   <button className="btn-secondary" onClick={() => setJobId(j.id)}>Open</button>
+                  {['previewed', 'committed'].includes(j.status) && <button className="btn-secondary ml-2" title="The file converted to Excel (as read)" onClick={() => download(`/imports/${j.id}/excel`, {}, 'Converted.xlsx').catch((e) => setErr(e.message))}>Excel</button>}
                   {j.status === 'committed' && <button className="btn-secondary ml-2" title="Import report for checking (Excel)" onClick={() => download(`/imports/${j.id}/report`, {}, 'Import_report.xlsx').catch((e) => setErr(e.message))}>Report</button>}
                 </td>
               </tr>
@@ -135,6 +136,12 @@ function ImportJob({ id, onChange }) {
           {job.available_sheets?.length > 0 && <div className="text-xs text-slate-500">Sheet: <b>{job.sheet_name || `${job.available_sheets[0]} (default)`}</b> · Sheets in file: {job.available_sheets.join(', ')}</div>}
         </div>
         <div className="flex flex-wrap gap-2">
+          {['previewed', 'committed'].includes(job.status) && (
+            <button className="btn-secondary" title="The file's table exactly as read (all its columns), as an Excel file"
+              onClick={() => download(`/imports/${id}/excel`, {}, 'Converted.xlsx').catch((e) => setErr(e.message))}>
+              Download as Excel
+            </button>
+          )}
           {['previewed', 'committed'].includes(job.status) && (
             <button className={job.status === 'committed' ? 'btn' : 'btn-secondary'} onClick={() => download(`/imports/${id}/report`, {}, 'Import_report.xlsx').catch((e) => setErr(e.message))}>
               {job.status === 'committed' ? 'Download import report (Excel)' : 'Download preview (Excel)'}

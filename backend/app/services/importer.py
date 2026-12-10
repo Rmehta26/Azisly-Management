@@ -209,7 +209,116 @@ def read_pdf(path: Path) -> pd.DataFrame:
         return pd.DataFrame(rows, columns=[h or f"column_{i+1}" for i, h in enumerate(header)])
     if not has_text:
         return read_pdf_ocr(path)
-    raise ValueError("No tables found in PDF. Provide a PDF with a tabular candidate list.")
+    # a table without full grid lines (columns only lined up / separated by spacing): read it by word positions
+    df = read_pdf_layout(path)
+    if df is not None:
+        return df
+    raise ValueError("No table of candidates found in the PDF: it needs a header row (e.g. Name, Email, Mobile) "
+                     "and one candidate per line.")
+
+
+_HEADER_WORDS = ("name", "email", "e-mail", "mail", "mobile", "phone", "contact")
+
+
+def _cluster(xs: list[float], tol: float = 3.0) -> list[float]:
+    out: list[float] = []
+    for x in sorted(xs):
+        if not out or x - out[-1] > tol:
+            out.append(x)
+    return out
+
+
+def _page_lines(page) -> list[list[dict]]:
+    """Words of a page grouped into text lines (same vertical position), left to right."""
+    lines: list[list[dict]] = []
+    for w in sorted(page.extract_words(keep_blank_chars=False, use_text_flow=False), key=lambda w: (w["top"], w["x0"])):
+        if lines and abs(lines[-1][0]["top"] - w["top"]) <= 3:
+            lines[-1].append(w)
+        else:
+            lines.append([w])
+    return [sorted(ln, key=lambda w: w["x0"]) for ln in lines]
+
+
+def _ruled_edges(page) -> list[float]:
+    """x positions of the column lines drawn on a page (thin vertical rects/lines, or the sides of header boxes)."""
+    xs: list[float] = []
+    for r in page.rects:
+        if r["x1"] - r["x0"] < 3:
+            xs.append((r["x0"] + r["x1"]) / 2)
+        elif r["bottom"] - r["top"] < 40:  # a header/cell box: its sides are column borders
+            xs += [r["x0"], r["x1"]]
+    xs += [ln["x0"] for ln in page.lines if abs(ln["x1"] - ln["x0"]) < 1]
+    return _cluster(xs)
+
+
+def _gap_edges(lines: list[list[dict]], width: float) -> list[float]:
+    """Column borders from spacing: x positions that (almost) no word covers on any data line."""
+    if not lines:
+        return []
+    cover = [0] * (int(width) + 2)
+    for ln in lines:
+        for w in ln:
+            for x in range(max(0, int(w["x0"])), min(len(cover), int(w["x1"]) + 1)):
+                cover[x] += 1
+    limit = max(1, len(lines) // 50)
+    edges, start = [], None
+    for x, c in enumerate(cover):
+        if c < limit and start is None:
+            start = x
+        elif c >= limit and start is not None:
+            if x - start >= 4:
+                edges.append((start + x) / 2)
+            start = None
+    return edges
+
+
+def _cells(line: list[dict], edges: list[float]) -> list[str]:
+    import bisect
+    cells = [""] * (len(edges) + 1)
+    for w in line:
+        i = bisect.bisect_right(edges, (w["x0"] + w["x1"]) / 2)
+        cells[i] = f"{cells[i]} {w['text']}".strip()
+    return cells
+
+
+def read_pdf_layout(path: Path) -> pd.DataFrame | None:
+    """Table in a text PDF without a full grid: find the header line (Name / Email / Mobile...), work out the column
+    borders (drawn column lines, else the vertical gaps between columns) and put each word in its column."""
+    import pdfplumber
+    header: list[str] | None = None
+    rows: list[list[str]] = []
+    edges: list[float] = []
+    with pdfplumber.open(path) as pdf:
+        for page in pdf.pages:
+            lines = _page_lines(page)
+            start = 0
+            if header is None:
+                for i, ln in enumerate(lines):
+                    text = " ".join(w["text"] for w in ln).lower()
+                    if len(ln) >= 3 and sum(k in text for k in _HEADER_WORDS) >= 2:
+                        start = i + 1
+                        hdr_line = ln
+                        break
+                else:
+                    continue  # header not on this page yet (e.g. a cover page)
+            page_edges = _ruled_edges(page)
+            data = lines[start:]
+            if len(page_edges) >= 3:
+                edges = page_edges
+            elif not edges or header is None:
+                edges = _gap_edges(data, page.width)
+            if header is None:
+                header = _cells(hdr_line, edges)
+            for ln in data:
+                cells = _cells(ln, edges)
+                if cells == header or sum(1 for c in cells if c) < 2:
+                    continue
+                rows.append(cells)
+    if not header or not rows:
+        return None
+    keep = [i for i in range(len(header)) if header[i] or any(r[i] for r in rows)]
+    names = [header[i] or f"column_{n + 1}" for n, i in enumerate(keep)]
+    return pd.DataFrame([[r[i] for i in keep] for r in rows], columns=names)
 
 
 def read_pdf_ocr(path: Path) -> pd.DataFrame:
