@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, fmtDate } from '../api'
+import { api, download, fmtDate } from '../api'
 import { Badge, ErrorBox, Field, Notice, Pager, Stat, useAsync } from '../components/ui'
 
 const ISSUES = { invalid_email: 'Invalid email', invalid_mobile: 'Invalid number', missing_qualification: 'Missing qualification',
@@ -46,7 +46,10 @@ export default function Imports() {
               <tr key={j.id}>
                 <td>{j.original_filename}</td><td><Badge value={j.status} /></td><td>{j.stats?.total_records ?? '—'}</td>
                 <td>{j.stats?.committed_created ?? '—'}</td><td>{j.stats?.duplicates ?? '—'}</td><td>{fmtDate(j.created_at)}</td>
-                <td><button className="btn-secondary" onClick={() => setJobId(j.id)}>Open</button></td>
+                <td className="whitespace-nowrap">
+                  <button className="btn-secondary" onClick={() => setJobId(j.id)}>Open</button>
+                  {j.status === 'committed' && <button className="btn-secondary ml-2" title="Import report for checking (Excel)" onClick={() => download(`/imports/${j.id}/report`, {}, 'Import_report.xlsx').catch((e) => setErr(e.message))}>Report</button>}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -134,10 +137,17 @@ function ImportJob({ id, onChange }) {
           <h2 className="h2">{job.original_filename} <Badge value={job.status} /></h2>
           {job.available_sheets?.length > 0 && <div className="text-xs text-slate-500">Sheet: <b>{job.sheet_name || `${job.available_sheets[0]} (default)`}</b> · Sheets in file: {job.available_sheets.join(', ')}</div>}
         </div>
-        {job.status === 'previewed' && <button className="btn" onClick={commit}>Confirm import ({s.to_create} new, {s.to_update} updates)</button>}
+        <div className="flex flex-wrap gap-2">
+          {['previewed', 'committed'].includes(job.status) && (
+            <button className={job.status === 'committed' ? 'btn' : 'btn-secondary'} onClick={() => download(`/imports/${id}/report`, {}, 'Import_report.xlsx').catch((e) => setErr(e.message))}>
+              {job.status === 'committed' ? 'Download import report (Excel)' : 'Download preview (Excel)'}
+            </button>
+          )}
+          {job.status === 'previewed' && <button className="btn" onClick={commit}>Confirm import ({s.to_create} new, {s.to_update} updates)</button>}
+        </div>
       </div>
       <ErrorBox error={rows ? job.error : (err || job.error)} />
-      {job.status === 'committed' && <Notice tone="green">Imported: {s.committed_created} created, {s.committed_updated} updated, {s.committed_skipped} skipped, {s.committed_failed} failed.</Notice>}
+      {job.status === 'committed' && <Notice tone="green">Imported: {s.committed_created} created, {s.committed_updated} updated, {s.committed_skipped} skipped, {s.committed_failed} failed. For checking, click <b>Download import report (Excel)</b>: every row with what happened and why.</Notice>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
         <Stat label="Total records" value={s.total_records} />
         <Stat label="New" value={s.new_records} tone="green" />

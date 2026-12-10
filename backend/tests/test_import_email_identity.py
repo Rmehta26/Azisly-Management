@@ -44,3 +44,34 @@ def test_email_decides_duplicates(client, admin):
     assert job["stats"]["committed_created"] == 3 and job["stats"]["committed_failed"] == 0
     with SessionLocal() as db:
         assert len(db.scalars(select(Student).where(Student.mobile == "+919811100001")).all()) == 2
+
+
+def test_import_report_for_checker(client, admin):
+    from openpyxl import load_workbook
+    csv = ("Name,Email,Mobile,Course,Batch\n"
+           "Report New,report.new@gnail.com,9811200001,B.Tech,2025\n"   # created, email corrected
+           "Report Twice,report.twice@example.org,9811200002,MBA,2024\n"
+           "Report Twice Again,report.twice@example.org,9811200003,MBA,2024\n"  # repeated in the file -> skipped
+           ",no.name@example.org,9811200004,BBA,2025\n")                    # no name -> skipped
+    r = client.post("/api/imports", headers=admin, files={"file": ("report.csv", io.BytesIO(csv.encode()), "text/csv")})
+    job = wait_import(client, admin, r.json()["id"], "previewed")
+    assert client.get(f"/api/imports/{job['id']}/report", headers=admin).status_code == 200  # preview report
+    client.post(f"/api/imports/{job['id']}/commit", headers=admin)
+    wait_import(client, admin, job["id"], "committed")
+    res = client.get(f"/api/imports/{job['id']}/report", headers=admin)
+    assert res.status_code == 200 and "Import_report_report.xlsx" in res.headers["content-disposition"]
+    wb = load_workbook(io.BytesIO(res.content))
+    assert wb.sheetnames == ["Summary", "Rows"]
+    summary = {row[0].value: row[1].value for row in wb["Summary"].iter_rows()}
+    assert summary["Created (new students)"] == 2 and summary["Skipped"] == 2
+    assert summary["Emails corrected to @gmail.com"] == 1
+    ws = wb["Rows"]
+    head = [c.value for c in ws[1]]
+    rows = {r[0]: dict(zip(head, r)) for r in ws.iter_rows(min_row=2, values_only=True)}
+    new = rows[2]
+    assert new["Result"] == "Created" and new["Student ID"].startswith("STU-")
+    assert new["Email (saved)"] == "report.new@gmail.com" and new["Email in file"] == "report.new@gnail.com"
+    assert "Email corrected" in new["Issues"]
+    assert rows[4]["Result"] == "Skipped" and "same person as row 3" in rows[4]["Reason"]
+    assert rows[5]["Result"] == "Skipped" and "No name" in rows[5]["Reason"]
+    assert head[-2:] == ["Checked (Yes/No)", "Checker remarks"]

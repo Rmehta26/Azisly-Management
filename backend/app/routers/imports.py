@@ -156,6 +156,20 @@ def errors(job_id: int, user: User = Depends(require_manager), db: Session = Dep
     return [{"row_number": e.row_number, "field": e.field, "error": e.error} for e in errs]
 
 
+@router.get("/{job_id}/report")
+def report(job_id: int, user: User = Depends(require_manager), db: Session = Depends(get_db)):
+    """Excel import report for a checker (every row: result, reason, saved vs file values, checker columns)."""
+    from fastapi.responses import Response
+    from ..services.excel_export import safe_filename
+    from ..services.import_report import report_workbook
+    job = get_owned(db, ImportJob, job_id, user)
+    if job.status not in ("previewed", "committed"):
+        raise HTTPException(400, "The report is ready once the file has been read (previewed) or imported")
+    name = safe_filename("Import_report", Path(job.original_filename).stem) + ".xlsx"
+    return Response(report_workbook(db, job), headers={"Content-Disposition": f'attachment; filename="{name}"'},
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
 @router.get("/{job_id}/original")
 def original(job_id: int, user: User = Depends(require_manager), db: Session = Depends(get_db)):
     job = get_owned(db, ImportJob, job_id, user)
