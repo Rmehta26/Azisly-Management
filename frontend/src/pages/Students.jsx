@@ -22,14 +22,17 @@ export function toSpec(f) {
   return { op: f.op || 'and', conditions: c }
 }
 
-// leadFilters=false hides course interest, lead status and assigned employee (the Candidates page)
-export function StudentFilters({ f, setF, courses = [], employees = [], leadFilters = true }) {
+// The Candidates page passes leadFilters=false (no course interest, lead status, assigned employee) and
+// textFilters=false (no search, college, location); Course Outreach, Campaigns and Assign keep all filters.
+export function StudentFilters({ f, setF, courses = [], employees = [], leadFilters = true, textFilters = true }) {
   const set = (k) => (v) => setF({ ...f, [k]: v })
   return (
     <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-      <Field label="Search name / email / phone"><input className="input" value={f.q} onChange={(e) => set('q')(e.target.value)} /></Field>
-      <Field label="College contains"><input className="input" value={f.college} onChange={(e) => set('college')(e.target.value)} /></Field>
-      <Field label="Location contains"><input className="input" value={f.location} onChange={(e) => set('location')(e.target.value)} /></Field>
+      {textFilters && <>
+        <Field label="Search name / email / phone"><input className="input" value={f.q} onChange={(e) => set('q')(e.target.value)} /></Field>
+        <Field label="College contains"><input className="input" value={f.college} onChange={(e) => set('college')(e.target.value)} /></Field>
+        <Field label="Location contains"><input className="input" value={f.location} onChange={(e) => set('location')(e.target.value)} /></Field>
+      </>}
       <Field label="Academic qualification"><MultiSelect options={QUALIFICATIONS} value={f.qualification} onChange={set('qualification')} /></Field>
       <Field label="Passing batch"><MultiSelect options={BATCHES} value={f.passing_year} onChange={set('passing_year')} /></Field>
       <Field label="Custom batch range">
@@ -102,7 +105,7 @@ export default function Students() {
         </div>
       </div>
       <div className="card space-y-3">
-        <StudentFilters f={f} setF={setF} courses={courses.data || []} employees={employees.data || []} leadFilters={false} />
+        <StudentFilters f={f} setF={setF} courses={courses.data || []} employees={employees.data || []} leadFilters={false} textFilters={false} />
         <div className="flex gap-2">
           <button className="btn" onClick={() => { setApplied(f); setPage(1); setSelected([]) }}>Apply filters</button>
           <button className="btn-secondary" onClick={() => { setF(EMPTY); setApplied(EMPTY); setPage(1) }}>Reset</button>
@@ -123,7 +126,7 @@ export default function Students() {
         <div className="overflow-x-auto">
           <table className="table">
             <thead><tr><th><input type="checkbox" onChange={(e) => setSelected(e.target.checked ? items.map((s) => s.id) : [])} /></th>
-              <th>Name</th><th>Email</th><th>Mobile</th><th>Qualification</th><th>Batch</th><th>College</th><th>Location</th></tr></thead>
+              <th>Name</th><th>Email</th><th>Mobile</th><th>Qualification</th><th>Batch</th></tr></thead>
             <tbody>
               {items.map((s) => (
                 <tr key={s.id} className={s.needs_review ? 'bg-amber-50' : ''}>
@@ -131,7 +134,7 @@ export default function Students() {
                   <td><Link className="font-medium text-brand-600 hover:underline" to={`/crm/${s.id}`}>{s.full_name}</Link><div className="text-xs text-slate-400">{s.student_code}</div></td>
                   <td className={s.email_valid ? '' : 'text-red-600'}>{s.email || '—'}</td>
                   <td className={s.mobile_valid ? '' : 'text-red-600'}>{s.mobile || '—'}</td>
-                  <td>{s.qualification}</td><td>{s.passing_year || 'Unknown'}</td><td>{s.college || '—'}</td><td>{s.location || '—'}</td>
+                  <td>{s.qualification}</td><td>{s.passing_year || 'Unknown'}</td>
                 </tr>
               ))}
             </tbody>

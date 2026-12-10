@@ -83,16 +83,12 @@ def search_ids(body: SearchIn, user: User = Depends(require_manager), db: Sessio
 
 
 def _export(db: Session, user: User, spec: dict) -> Response:
-    """Excel of every candidate matching the filters: candidate details only (no course leads)."""
+    """Excel of every candidate matching the filters, with exactly the columns of the Candidates list."""
     from datetime import datetime
     rows = db.scalars(student_query(user.tenant_id, spec).order_by(Student.id)).all()
-    cols = ["Candidate ID", "Full Name", "Email", "Mobile", "Academic Qualification", "Qualification (raw)",
-            "Passing Batch", "College", "Location", "Skills", "Data Source", "Email Opt-in", "WhatsApp Opt-in",
-            "Needs Review", "Date Added"]
-    data = [[s.student_code, s.full_name, s.email or "", s.mobile or "", s.qualification, s.qualification_raw or "",
-             s.passing_year or "Unknown", s.college or "", s.location or "", s.skills or "", s.data_source or "",
-             "Yes" if s.email_opt_in else "No", "Yes" if s.whatsapp_opt_in else "No",
-             "Yes" if s.needs_review else "", s.created_at.strftime("%Y-%m-%d") if s.created_at else ""] for s in rows]
+    cols = ["Candidate ID", "Name", "Email", "Mobile", "Qualification", "Batch"]
+    data = [[s.student_code, s.full_name, s.email or "", s.mobile or "", s.qualification, s.passing_year or "Unknown"]
+            for s in rows]
     audit(db, user, "students.export", details={"count": len(rows), "filters": spec})
     db.commit()
     name = f"Azisly_Candidates_{len(rows)}_{datetime.now():%Y-%m-%d}.xlsx"
