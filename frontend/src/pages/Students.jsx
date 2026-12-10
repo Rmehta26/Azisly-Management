@@ -74,6 +74,22 @@ export default function Students() {
   const list = useAsync(() => api('/students/search', { method: 'POST', body: { filters: toSpec(applied), page, page_size: 50 } }), [applied, page])
   const items = list.data?.items || []
   const toggle = (id) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
+  const [exporting, setExporting] = useState(false)
+  const [exportErr, setExportErr] = useState(null)
+  // Excel of every candidate matching the applied filters (all pages, not only the 50 shown)
+  const exportExcel = async () => {
+    setExporting(true); setExportErr(null)
+    try {
+      const r = await api('/students/export', { method: 'POST', body: { filters: toSpec(applied) }, raw: true })
+      const cd = r.headers.get('content-disposition') || ''
+      const name = (cd.match(/filename="?([^";]+)"?/) || [])[1] || 'Azisly_Candidates.xlsx'
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(await r.blob())
+      a.download = name
+      a.click()
+      setMsg(`Excel downloaded: ${(list.data?.total ?? 0).toLocaleString('en-IN')} candidates (${name}).`)
+    } catch (e) { setExportErr(e.message) } finally { setExporting(false) }
+  }
 
   return (
     <div className="space-y-4">
@@ -81,7 +97,6 @@ export default function Students() {
         <h1 className="h1">Candidates</h1>
         <div className="flex flex-wrap gap-2">
           <Link to="/imports" className="btn-secondary">Import candidates</Link>
-          <button className="btn-secondary" onClick={async () => { const r = await api('/students/export', { method: 'POST', body: { filters: toSpec(applied) }, raw: true }); const b = await r.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'Azisly_Students.xlsx'; a.click() }}>Export to Excel</button>
           <button className="btn-secondary" onClick={() => setModal('duplicates')}>Duplicates</button>
           <button className="btn-secondary" onClick={() => setModal('create')}>Add candidate</button>
         </div>
@@ -96,15 +111,19 @@ export default function Students() {
       {msg && <Notice tone="green">{msg}</Notice>}
       <div className="card">
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span className="text-sm text-slate-600">{selected.length} selected</span>
-          <button className="btn" disabled={!selected.length && !list.data?.total} onClick={() => setModal('leads')}>Create course leads</button>
+          <span className="text-sm font-semibold">{(list.data?.total ?? 0).toLocaleString('en-IN')} candidates{toSpec(applied).conditions.length ? ' match the filters' : ''}</span>
+          <button className="btn" disabled={!list.data?.total || exporting} onClick={exportExcel}>
+            {exporting ? 'Preparing Excel…' : `Download Excel (${(list.data?.total ?? 0).toLocaleString('en-IN')})`}
+          </button>
+          <span className="ml-auto text-sm text-slate-600">{selected.length} selected</span>
           <button className="btn-secondary" disabled={!selected.length} onClick={() => setModal('bulk')}>Bulk update</button>
         </div>
-        <ErrorBox error={list.error} />
+        {JSON.stringify(f) !== JSON.stringify(applied) && <p className="mb-2 text-xs text-amber-700">You changed the filters: click <b>Apply filters</b> first, so the list and the Excel use them.</p>}
+        <ErrorBox error={list.error || exportErr} />
         <div className="overflow-x-auto">
           <table className="table">
             <thead><tr><th><input type="checkbox" onChange={(e) => setSelected(e.target.checked ? items.map((s) => s.id) : [])} /></th>
-              <th>Name</th><th>Email</th><th>Mobile</th><th>Qualification</th><th>Batch</th><th>College</th><th>Location</th><th>Course leads</th></tr></thead>
+              <th>Name</th><th>Email</th><th>Mobile</th><th>Qualification</th><th>Batch</th><th>College</th><th>Location</th></tr></thead>
             <tbody>
               {items.map((s) => (
                 <tr key={s.id} className={s.needs_review ? 'bg-amber-50' : ''}>
@@ -113,7 +132,6 @@ export default function Students() {
                   <td className={s.email_valid ? '' : 'text-red-600'}>{s.email || '—'}</td>
                   <td className={s.mobile_valid ? '' : 'text-red-600'}>{s.mobile || '—'}</td>
                   <td>{s.qualification}</td><td>{s.passing_year || 'Unknown'}</td><td>{s.college || '—'}</td><td>{s.location || '—'}</td>
-                  <td>{s.leads.map((l) => <div key={l.id} className="text-xs"><span className="font-medium">{l.course_name}</span>: {l.status_label}{l.assigned_employee_name ? ` · ${l.assigned_employee_name}` : ''}</div>)}</td>
                 </tr>
               ))}
             </tbody>
@@ -121,41 +139,10 @@ export default function Students() {
         </div>
         <Pager page={page} total={list.data?.total} pageSize={50} onPage={setPage} />
       </div>
-      {modal === 'leads' && <CreateLeadsModal courses={courses.data || []} selected={selected} spec={toSpec(applied)} total={list.data?.total} onClose={() => setModal(null)} onDone={(m) => { setMsg(m); setModal(null); list.reload() }} />}
       {modal === 'bulk' && <BulkModal selected={selected} onClose={() => setModal(null)} onDone={(m) => { setMsg(m); setModal(null); list.reload() }} />}
       {modal === 'duplicates' && <DuplicatesModal onClose={() => setModal(null)} />}
       {modal === 'create' && <CreateStudentModal onClose={() => setModal(null)} onDone={(m) => { setMsg(m); setModal(null); list.reload() }} />}
     </div>
-  )
-}
-
-function CreateLeadsModal({ courses, selected, spec, total, onClose, onDone }) {
-  const [courseId, setCourseId] = useState(courses.find((c) => c.status === 'active')?.id || '')
-  const [scope, setScope] = useState(selected.length ? 'selected' : 'all')
-  const [err, setErr] = useState(null)
-  const submit = async () => {
-    try {
-      const body = { course_id: Number(courseId), ...(scope === 'selected' ? { student_ids: selected } : { filters: spec }) }
-      const r = await api('/leads/from-students', { method: 'POST', body })
-      onDone(`${r.created} new ${r.course} leads created (${r.already_existing} already existed).`)
-    } catch (e) { setErr(e.message) }
-  }
-  return (
-    <Modal title="Create course-specific leads" onClose={onClose}>
-      <div className="space-y-3">
-        <ErrorBox error={err} />
-        <Field label="Azisly.ai course"><select className="input" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
-          {courses.filter((c) => c.status === 'active').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-        <Field label="Candidates">
-          <select className="input" value={scope} onChange={(e) => setScope(e.target.value)}>
-            <option value="selected" disabled={!selected.length}>Selected candidates ({selected.length})</option>
-            <option value="all">All candidates matching filters ({total})</option>
-          </select>
-        </Field>
-        <p className="text-xs text-slate-500">The candidate's academic qualification is not changed. Existing leads for the same course are skipped.</p>
-        <button className="btn" onClick={submit} disabled={!courseId}>Create leads</button>
-      </div>
-    </Modal>
   )
 }
 

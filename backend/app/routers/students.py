@@ -83,23 +83,22 @@ def search_ids(body: SearchIn, user: User = Depends(require_manager), db: Sessio
 
 
 def _export(db: Session, user: User, spec: dict) -> Response:
-    rows = db.scalars(student_query(user.tenant_id, spec).options(
-        selectinload(Student.leads).selectinload(CourseLead.course),
-        selectinload(Student.leads).selectinload(CourseLead.assigned_employee)).order_by(Student.id)).all()
+    """Excel of every candidate matching the filters: candidate details only (no course leads)."""
+    from datetime import datetime
+    rows = db.scalars(student_query(user.tenant_id, spec).order_by(Student.id)).all()
     cols = ["Candidate ID", "Full Name", "Email", "Mobile", "Academic Qualification", "Qualification (raw)",
-            "Passing Batch", "College", "Location", "Skills", "Data Source", "Azisly.ai Course Interests",
-            "Lead Statuses", "Assigned Employees", "Email Opt-in", "WhatsApp Opt-in", "Date Added"]
+            "Passing Batch", "College", "Location", "Skills", "Data Source", "Email Opt-in", "WhatsApp Opt-in",
+            "Needs Review", "Date Added"]
     data = [[s.student_code, s.full_name, s.email or "", s.mobile or "", s.qualification, s.qualification_raw or "",
              s.passing_year or "Unknown", s.college or "", s.location or "", s.skills or "", s.data_source or "",
-             ", ".join(l.course.name for l in s.leads), ", ".join(f"{l.course.name}: {l.status}" for l in s.leads),
-             ", ".join(sorted({l.assigned_employee.full_name for l in s.leads if l.assigned_employee})),
              "Yes" if s.email_opt_in else "No", "Yes" if s.whatsapp_opt_in else "No",
-             s.created_at.strftime("%Y-%m-%d") if s.created_at else ""] for s in rows]
+             "Yes" if s.needs_review else "", s.created_at.strftime("%Y-%m-%d") if s.created_at else ""] for s in rows]
     audit(db, user, "students.export", details={"count": len(rows), "filters": spec})
     db.commit()
+    name = f"Azisly_Candidates_{len(rows)}_{datetime.now():%Y-%m-%d}.xlsx"
     return Response(table_workbook("Candidates", cols, data),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": 'attachment; filename="Azisly_Candidates.xlsx"'})
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.get("/export")

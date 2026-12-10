@@ -917,7 +917,11 @@ def test_11_analytics_and_misc(client, admin):
     # export works
     xl = client.get("/api/students/export", headers=admin, params={"qualification": "MBA"})
     assert xl.status_code == 200
-    assert load_workbook(io.BytesIO(xl.content)).active.max_row == 23  # header + 22 MBA students
+    ws = load_workbook(io.BytesIO(xl.content)).active
+    assert ws.max_row == 23  # header + 22 MBA students
+    head = [c.value for c in ws[1]]
+    assert head[0] == "Candidate ID" and "Lead Statuses" not in head  # candidate details only, no course leads
+    assert 'filename="Azisly_Candidates_22_' in xl.headers["content-disposition"]
     # unauthenticated access is rejected
     assert client.get("/api/leads").status_code == 401
     # audit log records assignments

@@ -24,8 +24,8 @@ export const useAuth = () => useContext(AuthCtx)
 // Assign/Reassign from Leads, Integrations & Test Outbox as Settings tabs).
 const NAV = [
   { to: '/', label: 'Dashboard', roles: ['admin', 'manager', 'employee'] },
-  { to: '/outreach', label: 'Course Outreach', roles: ['admin', 'manager'] },
   { to: '/students', label: 'Candidates', roles: ['admin', 'manager'] },
+  { to: '/outreach', label: 'Course Outreach', roles: ['admin', 'manager'] },
   { to: '/leads', label: 'Leads', roles: ['admin', 'manager', 'employee'], employeeLabel: 'My Leads' },
   { to: '/follow-ups', label: 'Follow-ups', roles: ['admin', 'manager', 'employee'] },
   { to: '/campaigns', label: 'Campaigns', roles: ['admin', 'manager'] },
@@ -63,7 +63,7 @@ function Layout({ children }) {
       <aside className={`${open ? 'block' : 'hidden'} md:block w-full md:w-60 shrink-0 bg-brand-900 text-slate-100 md:min-h-screen`}>
         <div className="px-4 py-4">
           <div className="text-lg font-bold">Azisly.ai</div>
-          <div className="text-xs text-slate-300">{tenant?.name}</div>
+          {tenant?.name && tenant.name !== 'Azisly.ai' && <div className="text-xs text-slate-300">{tenant.name}</div>}
         </div>
         <nav className="px-2 pb-4">
           {items.map((n) => (
