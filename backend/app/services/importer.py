@@ -16,13 +16,13 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..models import ConsentRecord, ImportError, ImportJob, ImportRow, Student
 from .normalize import (
-    clean_str, extract_passing_year, normalize_email, normalize_phone, normalize_qualification,
+    clean_str, extract_passing_year, is_engineering_stream, normalize_email, normalize_phone, normalize_qualification,
 )
 
 settings = get_settings()
 
 STANDARD_FIELDS = [
-    "full_name", "email", "mobile", "qualification", "college", "passing_year", "location",
+    "full_name", "email", "mobile", "qualification", "stream", "college", "passing_year", "location",
     "skills", "data_source", "email_opt_in", "whatsapp_opt_in",
 ]
 
@@ -36,7 +36,11 @@ SYNONYMS: dict[str, list[str]] = {
     "mobile": ["mobile", "phone", "mobile number", "phone number", "contact", "contact number",
                "contact no", "mobile no", "phone no", "whatsapp", "whatsapp number", "cell", "telephone"],
     "qualification": ["qualification", "degree", "course", "education", "highest qualification",
-                      "academic qualification", "program", "programme", "stream", "branch degree"],
+                      "academic qualification", "program", "programme", "branch degree", "graduation",
+                      "graduation degree", "ug degree", "ug course", "course name", "degree name"],
+    # stream / branch: used for the course rule (CSE, AIML, Data Science, ...Engineering -> B.Tech)
+    "stream": ["stream", "branch", "specialization", "specialisation", "specializations", "department", "dept",
+               "discipline", "major", "streamname", "stream name", "graduation stream", "branch name"],
     "college": ["college", "university", "college name", "institute", "institution", "college/university",
                 "university name", "school", "campus"],
     "passing_year": ["passing year", "year of passing", "batch", "graduation year", "passout year",
@@ -65,6 +69,13 @@ def suggest_mapping(columns: list[str]) -> dict[str, str | None]:
         if field and field not in used:
             mapping[col] = field
             used.add(field)
+    # a column NAMED like a stream / branch / specialization is the stream, even when it also says "graduation"
+    for col in columns:
+        h = _norm_header(col).replace("/", " ")
+        if col not in mapping and "stream" not in used and re.search(
+                r"\b(stream|streamname|branch|speciali[sz]ations?|department|discipline)\b", h):
+            mapping[col] = "stream"
+            used.add("stream")
     for col in columns:
         if col in mapping:
             continue
@@ -185,8 +196,9 @@ def read_delimited(path: Path) -> pd.DataFrame:
 def read_pdf(path: Path) -> pd.DataFrame:
     import pdfplumber
 
-    rows: list[list] = []
-    header: list[str] | None = None
+    # A PDF may hold the table in parts with their own header: the same columns repeated per page, or a wide
+    # table split in two (pages 1-5: Name, Stream... / pages 6-10: Contact No, Email ID for the same people).
+    parts: list[tuple[list[str], list[list[str]]]] = []
     with pdfplumber.open(path) as pdf:
         has_text = False
         for page in pdf.pages:
@@ -197,12 +209,27 @@ def read_pdf(path: Path) -> pd.DataFrame:
                     cells = [clean_str(c) or "" for c in r]
                     if not any(cells):
                         continue
-                    if header is None:
-                        header = cells
-                    elif cells == header:
-                        continue  # repeated header on a new page
+                    known = next((p for p in parts if p[0] == cells), None)
+                    if known is not None:
+                        parts.remove(known)  # repeated header on a new page: continue that part
+                        parts.append(known)
+                    elif not parts or _looks_like_header(cells):
+                        parts.append((cells, []))
                     else:
-                        rows.append(cells)
+                        parts[-1][1].append(cells)
+    parts = [p for p in parts if p[1]]
+    header, rows = None, []
+    if parts:
+        header, rows = parts[0]
+        for h, rs in parts[1:]:
+            if len(rs) == len(rows):  # same people, more columns: join side by side
+                w, hw = len(header), len(h)
+                header = header + h
+                rows = [(a + [""] * w)[:w] + (b + [""] * hw)[:hw] for a, b in zip(rows, rs)]
+            else:  # another block of people with other columns: add below (columns matched by name)
+                extra = [c for c in h if c not in header]
+                header = header + extra
+                rows = rows + [[r[h.index(c)] if c in h and h.index(c) < len(r) else "" for c in header] for r in rs]
     if header and rows:
         width = len(header)
         rows = [(r + [""] * width)[:width] for r in rows]
@@ -218,6 +245,15 @@ def read_pdf(path: Path) -> pd.DataFrame:
 
 
 _HEADER_WORDS = ("name", "email", "e-mail", "mail", "mobile", "phone", "contact")
+
+
+def _looks_like_header(cells: list[str]) -> bool:
+    """A table row that is a header (column titles), not a candidate: names a contact/name column and holds no
+    email address or long number."""
+    text = " ".join(cells).lower()
+    if "@" in text or re.search(r"\d{6,}", text):
+        return False
+    return sum(1 for c in cells if c) >= 2 and any(k in text for k in _HEADER_WORDS)
 
 
 def _cluster(xs: list[float], tol: float = 3.0) -> list[float]:
@@ -355,7 +391,11 @@ def _parse_bool(v) -> bool | None:
     return None
 
 
-def normalize_row(raw: dict, mapping: dict[str, str | None], data_source: str | None) -> tuple[dict, list[str]]:
+def normalize_row(raw: dict, mapping: dict[str, str | None], data_source: str | None,
+                  fallback_year: int | None = None) -> tuple[dict, list[str]]:
+    """One file row -> candidate fields + issues. Company rules: no course but an engineering stream (CSE, CS,
+    AIML, Data Science, ...Engineering) -> B.Tech; no batch in the row -> the year in the file's name / title
+    (`fallback_year`); a range 2023-2027 / 2023-27 -> 2027."""
     vals: dict = {}
     for col, field in mapping.items():
         if field and col in raw:
@@ -380,15 +420,24 @@ def normalize_row(raw: dict, mapping: dict[str, str | None], data_source: str | 
         issues.append("no_contact")
     qual_raw = clean_str(vals.get("qualification"))
     qual = normalize_qualification(qual_raw)
+    stream = clean_str(vals.get("stream"))
+    if stream and (qual == "Unknown" or (qual == "Others" and is_engineering_stream(stream)
+                                         and (not qual_raw or is_engineering_stream(qual_raw)))):
+        # no course given: the stream decides (CSE, AIML, Data Science, ...Engineering -> B.Tech; "B.Com" -> Others)
+        qual, qual_raw = normalize_qualification(stream), qual_raw or stream
+        issues.append("course_from_stream")
     if qual == "Unknown":
         issues.append("missing_qualification")
     year_raw = vals.get("passing_year")
     year = extract_passing_year(year_raw)
-    if year is None:
+    if year is None and clean_str(year_raw) is None and fallback_year:
+        year = fallback_year
+        issues.append("batch_from_file")  # information only
+    elif year is None:
         issues.append("missing_batch" if clean_str(year_raw) is None else "ambiguous_batch")
     data = {
         "full_name": name, "email": email, "email_valid": email_ok, "mobile": mobile,
-        "mobile_valid": mobile_ok, "qualification": qual, "qualification_raw": qual_raw,
+        "mobile_valid": mobile_ok, "qualification": qual, "qualification_raw": qual_raw, "stream": stream,
         "college": clean_str(vals.get("college")), "passing_year": year,
         "passing_year_raw": clean_str(year_raw), "location": clean_str(vals.get("location")),
         "skills": clean_str(vals.get("skills")),
@@ -411,6 +460,30 @@ def _jsonable(v):
     return str(v)
 
 
+def description_year(job: ImportJob) -> int | None:
+    """The batch named in the file's description: its name ("Batch 2023-27 list.xlsx", "kpit2026...pdf"),
+    sheet name, or a PDF's title lines above the table. None when none (or several) is given."""
+    stem = Path(job.original_filename or "").stem
+    stem = re.sub(r"[A-Za-z0-9]{16,}", " ", stem)  # drop long codes / hashes that may hide digit runs
+    texts = [stem.replace("_", " "), job.sheet_name or ""]
+    if (job.file_type or "").lower() == "pdf":
+        try:
+            import pdfplumber
+            with pdfplumber.open(job.stored_path) as pdf:
+                first = (pdf.pages[0].extract_text() or "") if pdf.pages else ""
+            for line in first.splitlines()[:4]:  # title lines; stop at the table header
+                if sum(k in line.lower() for k in _HEADER_WORDS) >= 2:
+                    break
+                texts.append(line)
+        except Exception:  # noqa: BLE001 - a title we can't read just gives no year
+            pass
+    for t in texts:
+        y = extract_passing_year(t)
+        if y and 2000 <= y <= 2040:
+            return y
+    return None
+
+
 # --------------------------------------------------------------------------- staging / preview
 def stage_import(db: Session, job: ImportJob, mapping: dict[str, str | None] | None = None,
                  chunk: int = 2000) -> ImportJob:
@@ -425,10 +498,13 @@ def stage_import(db: Session, job: ImportJob, mapping: dict[str, str | None] | N
     db.query(ImportError).filter(ImportError.import_job_id == job.id).delete()
 
     records = df.to_dict(orient="records")
+    fallback_year = description_year(job)
     batch: list[ImportRow] = []
     for i, rec in enumerate(records, start=2):  # row 1 is the header in a spreadsheet
         raw = {k: _jsonable(v) for k, v in rec.items()}
-        data, issues = normalize_row(raw, job.column_mapping, job.data_source)
+        data, issues = normalize_row(raw, job.column_mapping, job.data_source, fallback_year)
+        if not data["full_name"] and not data["email"] and not data["mobile"]:
+            continue  # a heading / blank line inside the table ("Slot - 1", "Section B"...), not a candidate
         batch.append(ImportRow(import_job_id=job.id, row_number=i, raw=raw, data=data, issues=issues,
                                action="skip" if "missing_name" in issues else "create"))
         if len(batch) >= chunk:
@@ -438,7 +514,7 @@ def stage_import(db: Session, job: ImportJob, mapping: dict[str, str | None] | N
     db.add_all(batch)
     db.flush()
     detect_duplicates(db, job)
-    job.stats = compute_stats(db, job)
+    job.stats = {**compute_stats(db, job), "batch_from_file": fallback_year}
     job.status = "previewed"
     job.log = (job.log or []) + [f"{_now()} staged {len(records)} rows"]
     db.commit()
@@ -559,6 +635,12 @@ def correct_row(db: Session, row: ImportRow, updates: dict, action: str | None) 
         issues.append("missing_qualification")
     if data.get("passing_year") is None:
         issues.append("missing_batch" if not data.get("passing_year_raw") else "ambiguous_batch")
+    # information notes stay while the field they describe wasn't edited
+    old = set(row.issues or [])
+    for note, field in (("email_corrected", "email"), ("course_from_stream", "qualification"),
+                        ("batch_from_file", "passing_year")):
+        if note in old and field not in updates:
+            issues.append(note)
     row.data, row.issues = data, issues
     if action:
         if action not in ("create", "update", "skip"):

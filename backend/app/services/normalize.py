@@ -35,7 +35,9 @@ def clean_str(value) -> str | None:
 
 
 def normalize_qualification(value) -> str:
-    """Map free-text qualification to B.Tech/MBA/BCA/BBA/MCA/Others, or Unknown when missing."""
+    """Map free-text qualification to B.Tech/MBA/BCA/BBA/MCA/Others, or Unknown when missing.
+    Company rule: with no course named, an engineering stream (CSE, CS, AIML, Data Science, Computer Science,
+    ...Engineering) means B.Tech."""
     if is_empty(value):
         return "Unknown"
     compact = re.sub(r"[^a-z]", "", str(value).lower())
@@ -48,14 +50,39 @@ def normalize_qualification(value) -> str:
                 if len(p) <= 5 and not _token_match(str(value), p):
                     continue
                 return label
+    if is_engineering_stream(value):
+        return "B.Tech"
     return "Others"
 
 
+# Streams that mean B.Tech when no course is given (company rule). Short codes must be whole words.
+_STREAM_WORDS = ("cse", "cs", "aiml", "aids", "ai ml", "ai & ml", "ai&ml", "ai/ml", "ai-ml", "ai and ml")
+_STREAM_PHRASES = ("data science", "computer science", "artificial intelligence", "machine learning", "engineering")
+# ...but never when another (non-B.Tech) degree is named
+_OTHER_DEGREE = re.compile(r"\b(m\.?\s?tech|m\.?\s?e\b|m\.?\s?sc|b\.?\s?sc|master|phd|ph\.?d|diploma|mba|bba|bca|mca|"
+                           r"llb|b\.?\s?com|b\.?\s?a\b|m\.?\s?a\b|polytechnic)", re.I)
+
+
+def is_engineering_stream(value) -> bool:
+    """True for CSE / CS / AIML / Data Science / Computer Science / ...Engineering streams (no other degree named)."""
+    if is_empty(value):
+        return False
+    s = str(value).lower()
+    if _OTHER_DEGREE.search(s):
+        return False
+    if any(p in s for p in _STREAM_PHRASES):
+        return True
+    return any(re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", s) for w in _STREAM_WORDS)
+
+
 def _token_match(raw: str, code: str) -> bool:
-    """True if the short code appears as its own token after removing dots/spaces between letters."""
-    s = raw.lower()
-    s = re.sub(r"(?<=[a-z])[.\s]+(?=[a-z])", "", s)  # B. Tech -> btech, M.B.A -> mba
-    return re.search(rf"(?<![a-z]){code}(?![a-z])", s) is not None or s.startswith(code)
+    """True if the short code appears as its own token: dots removed, single letters joined
+    ("B. Tech" -> btech, "M.B.A" / "M B A" -> mba), other words left apart ("B.Tech CSE" stays "btech cse")."""
+    s = raw.lower().replace(".", " ")
+    s = re.sub(r"\b([a-z])\s+(?=tech\b|com\b|sc\b)", r"\1", s)  # b tech -> btech, b com, b sc
+    s = re.sub(r"\b([a-z])\s+(?=[a-z]\b)", r"\1", s)             # m b a -> mba
+    s = re.sub(r"\b([a-z])\s+(?=[a-z]\b)", r"\1", s)
+    return re.search(rf"(?<![a-z]){code}(?![a-z])", s) is not None
 
 
 _YEAR_RE = re.compile(r"(?<!\d)(19[89]\d|20[0-4]\d)(?!\d)")
@@ -91,19 +118,17 @@ def extract_passing_year(value, min_year: int = 1990, max_year: int = 2040) -> i
         return explicit.pop()
     if len(explicit) > 1:
         return None
-    # 2. Batch range: a span of 2+ years is a programme ("Batch 2023-27" -> 2027). A 1-year span ("2024-25",
-    #    "AY 2025-26") is an academic session, which doesn't reveal the graduation year -> Unknown.
-    ranges = set()
+    # 2. Company rule: a year range gives the pass-out year as its END year: "2023-2027" / "2023-27" -> 2027,
+    #    "2025-26" -> 2026. Two different ranges in one value are ambiguous -> Unknown.
+    ends = set()
     for m in _RANGE_RE.finditer(low):
         start, end = int(m.group(1)), m.group(2)
         end_year = int(end) if len(end) == 4 else int(m.group(1)[:2] + end)
         if start <= end_year:
-            ranges.add((start, end_year))
-    if ranges:
-        programmes = {e for st, e in ranges if e - st >= 2 and min_year <= e <= max_year}
-        if len(programmes) == 1 and len(ranges) == 1:
-            return programmes.pop()
-        return None
+            ends.add(end_year)
+    if ends:
+        ends = {e for e in ends if min_year <= e <= max_year}
+        return ends.pop() if len(ends) == 1 else None
     # 3. Current year of study / semester / admission year alone -> Unknown (don't guess)
     if _STUDY_RE.search(low):
         return None

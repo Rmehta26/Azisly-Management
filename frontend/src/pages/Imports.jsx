@@ -5,7 +5,9 @@ import { Badge, ErrorBox, Field, Notice, Pager, Stat, useAsync } from '../compon
 
 const ISSUES = { invalid_email: 'Invalid email', invalid_mobile: 'Invalid number', missing_qualification: 'Missing qualification',
   missing_batch: 'Missing batch', ambiguous_batch: 'Ambiguous batch', missing_name: 'Missing name', no_contact: 'No contact',
-  email_corrected: 'Email corrected to @gmail.com' }
+  email_corrected: 'Email corrected to @gmail.com', course_from_stream: 'Course set from stream',
+  batch_from_file: 'Batch taken from file name / title' }
+const INFO = ['email_corrected', 'course_from_stream', 'batch_from_file'] // notes, not problems
 
 export default function Imports() {
   const jobs = useAsync(() => api('/imports'), [])
@@ -159,7 +161,7 @@ function ImportJob({ id, onChange }) {
         <Stat label="Invalid emails" value={s.invalid_emails} tone="red" />
         <Stat label="Invalid numbers" value={s.invalid_numbers} tone="red" />
         <Stat label="Missing qualification" value={s.missing_qualifications} />
-        <Stat label="Missing batch" value={s.missing_batches} />
+        <Stat label="Missing batch" value={s.missing_batches} hint={s.batch_from_file ? `Batch ${s.batch_from_file} taken from the file name / title where a row has none` : null} />
         <Stat label="Needs review" value={s.requires_review} tone="amber" />
         <Stat label="Qualifications" value={Object.entries(s.qualification_breakdown || {}).map(([k, v]) => `${k}: ${v}`).join(' · ')} />
         <Stat label="Batches" value={Object.entries(s.batch_breakdown || {}).slice(0, 6).map(([k, v]) => `${k}: ${v}`).join(' · ')} />
@@ -223,7 +225,7 @@ function PreviewRow({ r, editable, onFix }) {
     if (ok) setOpen(false) // on failure the row stays open with what was typed
   }
   return (
-    <tr className={r.issues.some((i) => i !== 'email_corrected') ? 'bg-amber-50/50' : ''}
+    <tr className={r.issues.some((i) => !INFO.includes(i)) ? 'bg-amber-50/50' : ''}
       title={r.issues.length ? r.issues.map((i) => ISSUES[i] || i).join(', ') : undefined}>
       <td>{r.row_number}</td>
       <td>{d.full_name || <span className="text-red-600">missing</span>}</td>

@@ -115,7 +115,7 @@ def test_01b_sheet_selection(client, admin, tmp_path):
     assert a["qualification"] == "B.Tech" and a["passing_year"] == 2026
     b = client.post("/api/students/search", headers=admin, json={"filters": {"conditions": [
         {"field": "search", "value": "sheetb@example.com"}]}}).json()["items"][0]
-    assert b["passing_year"] is None and b["passing_year_raw"] == "2nd Year (AY 2025-26)"
+    assert b["passing_year"] == 2026 and b["passing_year_raw"] == "2nd Year (AY 2025-26)"  # range -> end year
     assert client.post("/api/students/search", headers=admin, json={"filters": {"conditions": [
         {"field": "search", "value": "wrongsheet"}]}}).json()["total"] == 0
     with p.open("rb") as f:

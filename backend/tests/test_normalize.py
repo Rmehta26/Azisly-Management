@@ -22,15 +22,16 @@ def test_qualification(raw, expected):
 
 @pytest.mark.parametrize("raw,expected", [
     ("2023", 2023), (2023, 2023), (2023.0, 2023), ("2023.0", 2023), ("Batch 2019-2023", 2023),
-    ("2020 - 2024", 2024), ("2023-24", None), ("Class of 2024", 2024),
+    ("2020 - 2024", 2024), ("2023-24", 2024), ("Class of 2024", 2024),  # company rule: a range -> its end year
     # Real-world formats from the Azisly.ai data collection sheet
     ("Passout 2025", 2025), ("Passout 2026 (2025 Assessment)", 2026), ("2026 Passout (2022 Admission)", 2026),
     ("Passout 2027 (Batch 2023-27)", 2027), ("1st Year (Batch 2023-27)", 2027), ("Admission 2024 (Batch 2024-28)", 2028),
     ("3rd Year (Div A, Batch 2022-26)", 2026), ("Graduated 2020 (MIB 2023-25)", 2025), ("2022(Pass out)", 2022),
     ("BE pass-out 2024", 2024), ("Graduating 2022", 2022), ("Batch 2029", 2029), ("Placement 2026 batch (per file title)", 2026),
-    ("2nd Year (AY 2025-26)", None), ("3rd Year / V Sem (Batch 2023-2024)", None), ("2024-25", None),
-    ("Session 2022-23", None), ("Admission 2022", None), ("2025 admission", None), ("FE 2026 (per file title)", None),
-    ("First Year Student", None), ("IV B.Tech", None), ("Semester I – 2022", None), ("V Sem (AY 2025-26)", None),
+    ("2nd Year (AY 2025-26)", 2026), ("3rd Year / V Sem (Batch 2023-2024)", 2024), ("2024-25", 2025),
+    ("2023-2027", 2027), ("2023-27", 2027), ("Batch 2023 – 27", 2027),
+    ("Session 2022-23", 2023), ("Admission 2022", None), ("2025 admission", None), ("FE 2026 (per file title)", None),
+    ("First Year Student", None), ("IV B.Tech", None), ("Semester I – 2022", None), ("V Sem (AY 2025-26)", 2026),
     ("2020–2022 / 2021–2023 / 2022–2024 cohorts", None), ("BE pass-out NA", None), ("'25", 2025), ("Passed out in 2022", 2022),
     (datetime(2024, 6, 1), 2024), ("15/06/2024", 2024), ("2021 or 2022", None), ("", None), (None, None),
     ("23", None), ("final year", None),

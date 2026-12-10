@@ -19,6 +19,7 @@ ISSUE_LABELS = {
     "invalid_email": "Invalid email", "invalid_mobile": "Invalid number", "missing_qualification": "Missing qualification",
     "missing_batch": "Missing batch", "ambiguous_batch": "Unclear batch", "missing_name": "Missing name",
     "no_contact": "No email or number", "email_corrected": "Email corrected to @gmail.com",
+    "course_from_stream": "Course set from stream", "batch_from_file": "Batch taken from file name / title",
 }
 RESULT_LABELS = {"created": "Created", "updated": "Updated", "skipped": "Skipped", "failed": "Failed", None: "Not imported yet"}
 _RESULT_FILL = {"created": "DCFCE7", "updated": "DBEAFE", "skipped": "F1F5F9", "failed": "FEE2E2", None: "FEF3C7"}
