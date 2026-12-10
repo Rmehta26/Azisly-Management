@@ -17,6 +17,10 @@ from app.services.normalize import extract_passing_year, normalize_qualification
     ("Computer Science & Engineering", "B.Tech"), ("Mechanical Engineering", "B.Tech"),
     ("CSE/IT - B.Tech CSE/IT", "B.Tech"), ("M.Tech CSE", "Others"), ("BSc Computer Science", "Others"),
     ("MBA (Data Science)", "MBA"), ("Law - LLB", "Others"),
+    # engineering branch codes count too
+    ("IT", "B.Tech"), ("ECE", "B.Tech"), ("EE", "B.Tech"), ("ME", "B.Tech"), ("CE", "B.Tech"), ("CHE", "B.Tech"),
+    ("ETC", "B.Tech"), ("MME", "B.Tech"), ("Civil", "B.Tech"), ("Information Technology", "B.Tech"),
+    ("M.E. Structural", "Others"), ("B.Sc IT", "Others"), ("Pharmacy - B.Pharm", "Others"), ("MBA IT", "MBA"),
 ])
 def test_course_from_stream(stream, expected):
     assert normalize_qualification(stream) == expected

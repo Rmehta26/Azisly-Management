@@ -56,11 +56,17 @@ def normalize_qualification(value) -> str:
 
 
 # Streams that mean B.Tech when no course is given (company rule). Short codes must be whole words.
-_STREAM_WORDS = ("cse", "cs", "aiml", "aids", "ai ml", "ai & ml", "ai&ml", "ai/ml", "ai-ml", "ai and ml")
-_STREAM_PHRASES = ("data science", "computer science", "artificial intelligence", "machine learning", "engineering")
-# ...but never when another (non-B.Tech) degree is named
-_OTHER_DEGREE = re.compile(r"\b(m\.?\s?tech|m\.?\s?e\b|m\.?\s?sc|b\.?\s?sc|master|phd|ph\.?d|diploma|mba|bba|bca|mca|"
-                           r"llb|b\.?\s?com|b\.?\s?a\b|m\.?\s?a\b|polytechnic)", re.I)
+_STREAM_WORDS = ("cse", "cs", "aiml", "aids", "ai ml", "ai & ml", "ai&ml", "ai/ml", "ai-ml", "ai and ml",
+                 # engineering branch codes (company rule): IT, ECE, EEE, EE, EC, EIE, ETC, ENTC, ME, MECH, CE,
+                 # CIVIL, CHE, MME, MTE, AE, AERO, AUTO, IPE, BT, ICE, EN
+                 "it", "ece", "eee", "ee", "ec", "eie", "etc", "entc", "extc", "me", "mech", "ce", "civil", "che",
+                 "mme", "mte", "ae", "aero", "auto", "ipe", "bt", "ice", "en")
+_STREAM_PHRASES = ("data science", "computer science", "artificial intelligence", "machine learning", "engineering",
+                   "information technology", "electronics", "electrical", "mechanical", "mechatronics",
+                   "instrumentation", "telecommunication", "metallurg", "aeronautic", "automobile", "biotechnology")
+# ...but never when another (non-B.Tech) degree is named. "M.E" needs the dot/space: plain "ME" is Mechanical.
+_OTHER_DEGREE = re.compile(r"\b(m\.?\s?tech|m\.\s?e\b|m\s+e\b|m\.?\s?sc|b\.?\s?sc|master|phd|ph\.?d|diploma|mba|bba|"
+                           r"bca|mca|llb|b\.?\s?com|b\.?\s?a\b|m\.?\s?a\b|polytechnic)", re.I)
 
 
 def is_engineering_stream(value) -> bool:
