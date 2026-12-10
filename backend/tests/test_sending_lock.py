@@ -213,9 +213,10 @@ def test_test_inbox_goes_first_in_campaigns(client, monkeypatch):
             rids[mail] = r.id
         db.commit()
         cid = c.id
-        camp.process_queue(db, tnt, today=date(2031, 1, 15))  # daily limit 1: exactly one is processed
+        # daily limit 1: the test inbox goes first and doesn't wait for the limit; then one real student
+        camp.process_queue(db, tnt, today=date(2031, 1, 15))
         got = {m: db.get(CampaignRecipient, i).status for m, i in rids.items()}
-        assert got == {"first-real@example.org": "queued", "second-real@example.org": "queued",
+        assert got == {"first-real@example.org": "simulated", "second-real@example.org": "queued",
                        "tester@example.org": "simulated"}  # simulated here only because no SMTP in tests
         db.get(Campaign, cid).status = "cancelled"
         db.commit()

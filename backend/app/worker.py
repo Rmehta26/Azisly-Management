@@ -1,12 +1,35 @@
-"""Celery background processing. With REDIS_URL unset, tasks execute eagerly in-process (development)."""
-from celery import Celery
+"""Celery background processing. With REDIS_URL unset there is no separate worker: `.delay()` then runs the task
+in a background thread of the server, so the click that started it (Launch, Import, Assign) returns at once instead
+of waiting for every email to be sent. Tests run tasks inline so they can check the result."""
+import logging
+import threading
+
+from celery import Celery, Task
 
 from .config import get_settings
 from .db import SessionLocal
 
 settings = get_settings()
+log = logging.getLogger(__name__)
 
-celery_app = Celery("azisly", broker=settings.broker_url or "memory://", backend=None)
+
+class _Background(Task):
+    def delay(self, *args, **kwargs):
+        if settings.broker_url:
+            return super().delay(*args, **kwargs)
+        if settings.environment == "test":
+            return self.apply(args=args, kwargs=kwargs)
+
+        def run():
+            try:
+                self.run(*args, **kwargs)
+            except Exception:  # noqa: BLE001 - a background job must never take the server down
+                log.exception("background task %s failed", self.name)
+        threading.Thread(target=run, name=f"bg-{self.name}", daemon=True).start()
+        return None
+
+
+celery_app = Celery("azisly", broker=settings.broker_url or "memory://", backend=None, task_cls=_Background)
 celery_app.conf.update(
     task_always_eager=not settings.broker_url,
     task_eager_propagates=False,

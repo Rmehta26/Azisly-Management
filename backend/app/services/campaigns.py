@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import re
+import threading
 from datetime import date, datetime, timedelta, timezone
 
 import jwt
@@ -243,9 +244,17 @@ def sent_today(db: Session, tenant_id: int, channel: str, day: date) -> int:
         DailySendCounter.day == day)) or 0
 
 
+_QUEUE_LOCK = threading.Lock()  # one sender at a time: two launches / the timer never send the same email twice
+
+
 def process_queue(db: Session, tenant_id: int, today: date | None = None, max_batch: int = 500) -> dict:
     """Send queued recipients for running campaigns up to the remaining daily quota.
     Called periodically by Celery beat (and on demand). `today` is injectable for testing."""
+    with _QUEUE_LOCK:
+        return _process_queue(db, tenant_id, today, max_batch)
+
+
+def _process_queue(db: Session, tenant_id: int, today: date | None, max_batch: int) -> dict:
     now = datetime.now(timezone.utc)
     today = today or now.date()
     settings = get_tenant_settings(db, tenant_id)
@@ -259,50 +268,61 @@ def process_queue(db: Session, tenant_id: int, today: date | None = None, max_ba
     campaigns = db.scalars(select(Campaign).where(Campaign.tenant_id == tenant_id, Campaign.status == "running")
                            .order_by(Campaign.id)).all()
     s = get_settings()
-    for c in campaigns:
-        course = db.get(Course, c.course_id) if c.course_id else None
-        job = db.get(Job, c.job_id) if c.job_id else None
-        order = [CampaignRecipient.id]
-        if not s.allow_real_sending:
-            # test mode: the allowed test inboxes / numbers go first, so a test arrives in the first batch instead
-            # of after every (simulated) real student and possibly days of daily limits
-            allowed = (func.lower(Student.email).in_(sorted(s.test_allowlist) or [""]) if c.channel == "email"
-                       else Student.mobile.in_(sorted(s.test_whatsapp_allowlist) or [""]))
-            order = [case((allowed, 0), else_=1), CampaignRecipient.id]
-        while True:
-            ids = db.scalars(select(CampaignRecipient.id).join(Student, Student.id == CampaignRecipient.student_id)
-                             .where(CampaignRecipient.campaign_id == c.id, CampaignRecipient.status == "queued")
-                             .order_by(*order).limit(max_batch)).all()
-            if not ids:
-                break
-            stop = False
-            for rid in ids:
-                if not reserve_slot(db, tenant_id, c.channel, today, limits[c.channel]):
-                    db.commit()
-                    summary["limit_reached"] = True
-                    stop = True
-                    break
-                claimed = db.execute(update(CampaignRecipient)
-                                     .where(CampaignRecipient.id == rid, CampaignRecipient.status == "queued")
-                                     .values(status="sending").execution_options(synchronize_session=False)).rowcount
-                if not claimed:
-                    release_slot(db, tenant_id, c.channel, today)
-                    db.commit()
-                    continue
-                db.commit()
-                outcome = _send_one(db, c, db.get(CampaignRecipient, rid), course, job, today)
-                summary[outcome] += 1
-            if stop:
-                break
-        remaining = db.scalar(select(func.count()).select_from(CampaignRecipient).where(
-            CampaignRecipient.campaign_id == c.id, CampaignRecipient.status.in_(["queued", "sending"])))
-        if not remaining:
-            c.status = "completed"
-            c.completed_at = now
-            db.commit()
-        if summary["limit_reached"] and c.channel == "email":
-            continue  # other WhatsApp campaigns may still have quota
+
+    def allowed_for(c):
+        return (func.lower(Student.email).in_(sorted(s.test_allowlist) or [""]) if c.channel == "email"
+                else Student.mobile.in_(sorted(s.test_whatsapp_allowlist) or [""]))
+
+    # test mode: first the test inboxes / numbers of EVERY running campaign, so a new launch reaches the tester at
+    # once even when older campaigns still have a long (simulated) backlog that uses up the daily limit
+    passes = [True, False] if not s.allow_real_sending else [False]
+    for only_test in passes:
+        for c in campaigns:  # after the email limit is reached, WhatsApp campaigns may still have quota
+            if c.status == "running":
+                _send_campaign(db, c, tenant_id, today, now, limits, summary, max_batch,
+                               only=allowed_for(c) if only_test else None,
+                               first=allowed_for(c) if not s.allow_real_sending else None)
     return summary
+
+
+def _send_campaign(db: Session, c: Campaign, tenant_id: int, today: date, now: datetime, limits: dict,
+                   summary: dict, max_batch: int, only=None, first=None) -> None:
+    """Send one campaign's queued recipients within the daily limit. `only`: just the recipients matching it (the
+    test inboxes, which don't wait for the limit); `first`: recipients matching it go first."""
+    course = db.get(Course, c.course_id) if c.course_id else None
+    job = db.get(Job, c.job_id) if c.job_id else None
+    order = [case((first, 0), else_=1), CampaignRecipient.id] if first is not None else [CampaignRecipient.id]
+    quota = only is None
+    while True:
+        q = (select(CampaignRecipient.id).join(Student, Student.id == CampaignRecipient.student_id)
+             .where(CampaignRecipient.campaign_id == c.id, CampaignRecipient.status == "queued"))
+        if only is not None:
+            q = q.where(only)
+        ids = db.scalars(q.order_by(*order).limit(max_batch)).all()
+        if not ids:
+            break
+        for rid in ids:
+            if quota and not reserve_slot(db, tenant_id, c.channel, today, limits[c.channel]):
+                db.commit()
+                summary["limit_reached"] = True
+                return
+            claimed = db.execute(update(CampaignRecipient)
+                                 .where(CampaignRecipient.id == rid, CampaignRecipient.status == "queued")
+                                 .values(status="sending").execution_options(synchronize_session=False)).rowcount
+            if not claimed:
+                if quota:
+                    release_slot(db, tenant_id, c.channel, today)
+                db.commit()
+                continue
+            db.commit()
+            outcome = _send_one(db, c, db.get(CampaignRecipient, rid), course, job, today)
+            summary[outcome] += 1
+    remaining = db.scalar(select(func.count()).select_from(CampaignRecipient).where(
+        CampaignRecipient.campaign_id == c.id, CampaignRecipient.status.in_(["queued", "sending"])))
+    if not remaining:
+        c.status = "completed"
+        c.completed_at = now
+        db.commit()
 
 
 def _send_one(db: Session, c: Campaign, r: CampaignRecipient, course, job, today: date) -> str:
